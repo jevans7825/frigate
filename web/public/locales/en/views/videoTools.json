@@ -86,7 +86,8 @@
     "moveLater": "Move {{camera}} later",
     "follow": "Follow a person on {{camera}} (virtual PTZ)",
     "jumpTo": "Jump to",
-    "back": "Back"
+    "back": "Back",
+    "journey": "Following {{name}}:"
   },
   "audio": {
     "documentTitle": "Audio review - Frigate",

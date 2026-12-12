@@ -1,0 +1,148 @@
+{
+  "nav": "Property map",
+  "documentTitle": "Property map - Frigate",
+  "title": "Property map",
+  "description": "Your cameras on a plan of the property: what they cover, who is where, people followed from camera to camera, and where sounds came from.",
+  "tabs": {
+    "live": "Live",
+    "coverage": "Coverage",
+    "journeys": "Journeys",
+    "sounds": "Sounds",
+    "edit": "Edit map"
+  },
+  "empty": {
+    "admin": "No cameras are on the map yet. Upload a plan or aerial photo of the property and place your cameras on it.",
+    "viewer": "No cameras are on the map yet. An admin can set the map up.",
+    "setUp": "Set up the map"
+  },
+  "period": {
+    "day": "Last 24 hours",
+    "week": "Last 7 days"
+  },
+  "follow": {
+    "handedOff": "Following on {{camera}}"
+  },
+  "live": {
+    "showViews": "Show camera views",
+    "hint": "Dots are what the cameras see right now. Click one to follow it in the live view; Follow moves to the next camera when they walk out of view. Orange rings grow with how loud it is at each camera.",
+    "nowSeen": "On the map now",
+    "nobody": "Nothing in view right now.",
+    "still": "still",
+    "follow": "Follow",
+    "hearing": "Hearing now"
+  },
+  "coverage": {
+    "covered": "Covered",
+    "multiple": "Seen by 2 or more",
+    "blind": "Blind spots",
+    "blindArea": "Blind spot area",
+    "squareMeters": "{{value}} m²",
+    "cameras": "Cameras on",
+    "legend": {
+      "blind": "No camera sees this",
+      "single": "One camera",
+      "multiple": "Two or more cameras"
+    },
+    "hint": "Turn a camera off to see what you would miss without it. Walls drawn in Edit map block the view, and a wall drawn all the way around a building leaves its inside out of the count.",
+    "hintNoBoundary": "Draw the property outline in Edit map to count only your property. Walls drawn there block the view, and a wall drawn all the way around a building leaves its inside out of the count."
+  },
+  "journeys": {
+    "summary_one": "{{count}} person or object followed across cameras",
+    "summary_other": "{{count}} people or objects followed across cameras",
+    "disabled": "Cross-camera tracking is off. Turn it on with property_map.cross_camera.enabled.",
+    "none": "Nobody has been followed across cameras in this period.",
+    "gap": "{{seconds}}s",
+    "confidence": "Confidence {{value}}%",
+    "play": "Play across cameras",
+    "notSame": "Not the same",
+    "unlinked": "Split the journey at this camera",
+    "unlinkFailed": "Could not split the journey",
+    "reasons": {
+      "name": "same name",
+      "nearby": "close on the map",
+      "overlap": "seen by both cameras",
+      "quick": "quick hand over",
+      "only_candidate": "only match",
+      "ambiguous": "another match was close"
+    }
+  },
+  "sounds": {
+    "disabled": "The sound locator is off. Turn it on with property_map.sound_locator.enabled.",
+    "noAudio": "No camera has audio detection on, so there are no sounds to place.",
+    "oneCamera": "Place two or more cameras with audio on the map to tell where a sound came from. With one, sounds are shown in front of it.",
+    "summary_one": "{{count}} sound placed on the map",
+    "summary_other": "{{count}} sounds placed on the map",
+    "allSounds": "All sounds",
+    "none": "No sounds in this period.",
+    "now": "Now",
+    "loudestAt": "Loudest at {{camera}}",
+    "heardBy_one": "heard by {{count}} camera",
+    "heardBy_other": "heard by {{count}} cameras",
+    "level": "{{value}} dB",
+    "listen": "Listen",
+    "hint": "The spot is worked out from how loud the sound was at each camera; the circle shows how sure that is. Microphones differ, so even them out with each camera's microphone level in Edit map."
+  },
+  "edit": {
+    "tools": {
+      "select": "Move cameras",
+      "wall": "Draw walls",
+      "boundary": "Draw outline",
+      "scale": "Set scale"
+    },
+    "hints": {
+      "select": "Drag a camera to move it, and drag its orange handle to aim it.",
+      "place": "Click on the map where {{camera}} is.",
+      "wall": "Click along a wall, fence, or hedge that blocks the view, then Finish or double click. End on the first point to mark a building.",
+      "boundary": "Click around the edge of the property, then Finish or double click.",
+      "scale": "Click both ends of something you know the length of, such as the driveway."
+    },
+    "finish": "Finish",
+    "undoPoint": "Remove the last point",
+    "clearWalls": "Clear walls",
+    "clearBoundary": "Clear outline",
+    "scaleMeters": "Length in meters",
+    "setScale": "Set scale",
+    "save": "Save map",
+    "discard": "Discard changes",
+    "unsaved": "Unsaved changes",
+    "saved": "Map saved",
+    "saveFailed": "Could not save the map",
+    "uploadFailed": "Could not upload the image",
+    "image": "Map image",
+    "imageHint": "A floor plan, site plan, or aerial photo of the property. PNG, JPG, or WebP.",
+    "uploadImage": "Upload image",
+    "replaceImage": "Replace image",
+    "removeImage": "Remove image",
+    "scaleSet": "Scale set: {{value}} cm per map pixel.",
+    "noScale": "No scale set. Set one so distances and speeds are in meters.",
+    "cameras": "Cameras",
+    "place": "Place",
+    "removeCamera": "Take {{camera}} off the map",
+    "fields": {
+      "direction": "Facing (degrees)",
+      "fov": "Field of view (degrees)",
+      "range": "How far it sees",
+      "audio_offset": "Microphone level"
+    },
+    "meters": "{{value}} m",
+    "decibels": "{{value}} dB",
+    "calibrated_one": "Calibrated with {{count}} point",
+    "calibrated_other": "Calibrated with {{count}} points",
+    "notCalibrated": "Not calibrated. Positions are a rough guess.",
+    "calibrate": "Calibrate",
+    "walkways": "Walkways",
+    "walkwaysHint": "Tick the cameras a person can walk straight between. Leave all unticked to allow any pair.",
+    "walkway": "{{a}} and {{b}}"
+  },
+  "calibrate": {
+    "title": "Calibrate {{camera}}",
+    "description": "Pick a spot on the ground in the camera picture, then the same spot on the map. Corners of a driveway, patio, or path work well. Use four or more spots spread across the view.",
+    "stepFrame": "Spot {{number}}: click it in the camera picture",
+    "stepMap": "Spot {{number}}: now click the same spot on the map",
+    "count_one": "{{count}} spot picked",
+    "count_other": "{{count}} spots picked",
+    "clear": "Start over",
+    "cancel": "Cancel",
+    "save": "Use these spots"
+  }
+}

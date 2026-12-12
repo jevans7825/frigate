@@ -43,6 +43,11 @@ import {
 import { RecordingStartingPoint } from "@/types/record";
 import InstantRewindButton from "@/components/video-tools/InstantRewindButton";
 import VirtualPtzFollower from "@/components/smart-detection/VirtualPtzFollower";
+import {
+  clearFollow,
+  pendingFollow,
+  requestFollow,
+} from "@/components/property-map/followHandoff";
 import { TbFocusCentered } from "react-icons/tb";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -92,7 +97,7 @@ import {
   MdPersonSearch,
   MdPhotoCamera,
 } from "react-icons/md";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { TransformWrapper, TransformComponent } from "react-zoom-pan-pinch";
 import useSWR from "swr";
 import { cn } from "@/lib/utils";
@@ -173,8 +178,33 @@ export default function LiveCameraView({
 
   const [mic, setMic] = useState(false);
   const [debug, setDebug] = useState(false);
-  // fork addition: virtual PTZ follow view
-  const [follow, setFollow] = useState(false);
+  // fork addition: virtual PTZ follow view, which may arrive already
+  // following someone handed off from another camera
+  const [handedOffId] = useState(() => pendingFollow(camera.name));
+  const [follow, setFollow] = useState(handedOffId !== undefined);
+  const location = useLocation();
+  const crossCamera = config?.property_map?.cross_camera?.enabled ?? false;
+
+  useEffect(() => {
+    clearFollow(camera.name);
+  }, [camera.name]);
+
+  const onFollowHandoff = useCallback(
+    (nextCamera: string, objectId: string) => {
+      requestFollow(nextCamera, objectId);
+      toast.info(
+        t("follow.handedOff", {
+          ns: "views/propertyMap",
+          camera:
+            config?.cameras?.[nextCamera]?.friendly_name ||
+            nextCamera.replaceAll("_", " "),
+        }),
+        { position: "top-center" },
+      );
+      navigate(`${location.pathname}#${nextCamera}`, { state: location.state });
+    },
+    [config, location, navigate, t],
+  );
   // error fallback latches, layered on top in preferredLiveMode
   const [webRTC, setWebRTC] = useState(false);
   const [lowBandwidth, setLowBandwidth] = useState(false);
@@ -677,6 +707,9 @@ export default function LiveCameraView({
         camera={camera.name}
         enabled={follow && !debug && !clickOverlay && cameraEnabled}
         frameRef={clickOverlayRef}
+        initialTargetId={handedOffId}
+        crossCamera={crossCamera}
+        onHandoff={onFollowHandoff}
       />
       <div
         ref={mainRef}
