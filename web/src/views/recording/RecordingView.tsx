@@ -3,6 +3,7 @@ import ReviewFilterGroup from "@/components/filter/ReviewFilterGroup";
 import DebugReplayDialog from "@/components/overlay/DebugReplayDialog";
 import ExportDialog from "@/components/overlay/ExportDialog";
 import ActionsDropdown from "@/components/overlay/ActionsDropdown";
+import PlaybackToolsMenu from "@/components/video-tools/PlaybackToolsMenu";
 import PreviewPlayer from "@/components/player/PreviewPlayer";
 import { PreviewController } from "@/components/player/PreviewController";
 import { DynamicVideoController } from "@/components/player/dynamic/DynamicVideoController";
@@ -762,6 +763,13 @@ export function RecordingView({
               allCameras={effectiveCameras}
               selected={mainCamera}
               onSelectCamera={onSelectCamera}
+            />
+            <PlaybackToolsMenu
+              camera={mainCamera}
+              currentTime={currentTime}
+              cameras={effectiveCameras}
+              reviewItems={mainCameraReviewItems}
+              onOpenTool={() => mainControllerRef.current?.pause()}
             />
             {isDesktop && (
               <DebugReplayDialog
