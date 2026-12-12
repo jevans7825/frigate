@@ -49,7 +49,7 @@ export default function EnhanceDialog({
   const [denoise, setDenoise] = useState(true);
   const [contrast, setContrast] = useState(true);
   const [sharpen, setSharpen] = useState(true);
-  const [stack, setStack] = useState(false);
+  const [stack, setStack] = useState(true);
   const [resultUrl, setResultUrl] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -125,7 +125,7 @@ export default function EnhanceDialog({
       denoise: String(denoise),
       contrast: String(contrast),
       sharpen: sharpen ? "1" : "0",
-      stack: stack ? "5" : "1",
+      stack: stack ? "9" : "1",
     });
 
     if (box) {

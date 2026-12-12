@@ -88,8 +88,9 @@ def _username(request: Request) -> str | None:
     description=(
         "Returns a recorded frame after cropping, upscaling, denoising, "
         "sharpening, and contrast lifting. Crop values are relative to the "
-        "frame (0 to 1). stack averages several consecutive frames, which "
-        "helps on still subjects."
+        "frame (0 to 1). stack combines several frames sampled a quarter "
+        "second apart around the time, aligned to each other, which helps on "
+        "still subjects."
     ),
 )
 def enhanced_frame(
@@ -104,7 +105,7 @@ def enhanced_frame(
     denoise: bool = True,
     sharpen: float = Query(1.0, ge=0, le=3),
     contrast: bool = True,
-    stack: int = Query(1, ge=1, le=9),
+    stack: int = Query(1, ge=1, le=15),
 ):
     config: FrigateConfig = request.app.frigate_config
 
@@ -215,6 +216,12 @@ def review_evidence_pack(
     review_id: str,
     include_other_cameras: bool = False,
     padding: int = Query(5, ge=0, le=120),
+    before: int | None = Query(
+        None, ge=0, le=900, description="Seconds before the item; overrides padding"
+    ),
+    after: int | None = Query(
+        None, ge=0, le=900, description="Seconds after the item; overrides padding"
+    ),
     allowed_cameras: list[str] = Depends(get_allowed_cameras_for_filter),
 ):
     config: FrigateConfig = request.app.frigate_config
@@ -227,12 +234,12 @@ def review_evidence_pack(
     if review.camera not in allowed_cameras:
         return _error("Access denied to this camera", 403)
 
-    start = float(review.start_time) - padding
+    start = float(review.start_time) - (padding if before is None else before)
     end = (
         float(review.end_time)
         if review.end_time is not None
         else datetime.datetime.now().timestamp()
-    ) + padding
+    ) + (padding if after is None else after)
 
     if end - start > MAX_EVIDENCE_SECONDS:
         end = start + MAX_EVIDENCE_SECONDS

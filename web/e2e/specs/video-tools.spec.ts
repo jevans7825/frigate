@@ -140,6 +140,33 @@ test.describe("History tools @high @mobile", () => {
     );
   });
 
+  test("evidence pack uses the chosen seconds before and after", async ({
+    frigateApp,
+  }) => {
+    await withRecordingCameras(frigateApp);
+    await openRecordingView(frigateApp);
+    const dialog = await openTool(frigateApp, /evidence pack/i);
+
+    await dialog.locator("#evidence-before").fill("45");
+    await dialog.locator("#evidence-after").fill("15");
+
+    const link = dialog.getByTestId("evidence-download");
+    await expect
+      .poll(async () => {
+        const href = (await link.getAttribute("href")) ?? "";
+
+        if (href.includes("/review/")) {
+          return href.includes("before=45&after=15");
+        }
+
+        const match = href.match(/start\/(\d+)\/end\/(\d+)/);
+        return (
+          !!match && Math.abs(Number(match[2]) - Number(match[1]) - 60) <= 1
+        );
+      })
+      .toBe(true);
+  });
+
   test("enhance requests an enhanced frame", async ({ frigateApp }) => {
     await withRecordingCameras(frigateApp);
     const page = frigateApp.page;

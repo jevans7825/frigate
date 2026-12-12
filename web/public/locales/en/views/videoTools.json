@@ -28,7 +28,7 @@
     "contrast": "Lift contrast",
     "sharpen": "Sharpen",
     "stack": "Stack frames",
-    "stackHint": "Averages several frames. Best for still things like a parked car.",
+    "stackHint": "Combines frames from about two seconds around this moment. Best for still things like a parked car.",
     "clearArea": "Use whole frame",
     "run": "Enhance",
     "download": "Download",
@@ -64,10 +64,15 @@
     "title": "Evidence pack",
     "description": "A zip with the video, object snapshots, notes, and a checksum file so anyone can confirm nothing was changed.",
     "reviewItem": "This review item",
-    "around": "{{seconds}} seconds around this moment",
+    "moment": "This moment in the video",
+    "before": "Seconds before",
+    "after": "Seconds after",
+    "beforeItem": "Seconds before it starts",
+    "afterItem": "Seconds after it ends",
     "otherCameras": "Include the same time from every other camera",
     "download": "Download",
-    "preparing": "Preparing the pack, this can take a minute"
+    "preparing": "Preparing the pack, this can take a minute",
+    "around": "evidence.around"
   },
   "multiview": {
     "documentTitle": "Multi-angle player - Frigate",

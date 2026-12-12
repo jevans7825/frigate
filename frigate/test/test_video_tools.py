@@ -4,6 +4,7 @@ import datetime
 import unittest
 import unittest.mock
 
+import cv2
 import numpy as np
 from pydantic import ValidationError
 
@@ -16,6 +17,7 @@ from frigate.video_tools.clips import (
 )
 from frigate.video_tools.enhance import (
     EnhanceOptions,
+    align_to,
     crop_relative,
     enhance,
     output_scale,
@@ -145,24 +147,45 @@ class TestEnhance(unittest.TestCase):
         self.assertAlmostEqual(output_scale((2000, 3000, 3), 4), 4096 / 3000)
         self.assertEqual(output_scale((100, 100, 3), 0.5), 1.0)
 
-    def test_stack_averages_noise(self):
-        clean = np.full((60, 80, 3), 128, dtype=np.uint8)
+    def _textured(self) -> np.ndarray:
+        rng = np.random.default_rng(1)
+        texture = rng.integers(0, 255, (15, 20, 3)).astype(np.uint8)
+        return cv2.resize(texture, (80, 60), interpolation=cv2.INTER_CUBIC)
+
+    def test_stack_removes_noise(self):
+        clean = self._textured()
         rng = np.random.default_rng(2)
         frames = [
             np.clip(
-                clean.astype(np.int16) + rng.integers(-40, 40, clean.shape), 0, 255
+                clean.astype(np.int16) + rng.integers(-30, 30, clean.shape), 0, 255
             ).astype(np.uint8)
-            for _ in range(8)
+            for _ in range(9)
         ]
         opts = EnhanceOptions(
-            scale=1, denoise=False, sharpen=0, contrast=False, stack=8
+            scale=1, denoise=False, sharpen=0, contrast=False, stack=9
         )
         single = enhance(frames[:1], opts)
         stacked = enhance(frames, opts)
         self.assertLess(
-            np.abs(stacked.astype(int) - 128).mean(),
-            np.abs(single.astype(int) - 128).mean() / 2,
+            np.abs(stacked.astype(int) - clean.astype(int)).mean(),
+            np.abs(single.astype(int) - clean.astype(int)).mean() / 2,
         )
+
+    def test_align_undoes_a_small_shift(self):
+        clean = self._textured()
+        shifted = np.roll(clean, (2, 3), axis=(0, 1))
+        aligned = align_to(clean, shifted)
+        self.assertIsNotNone(aligned)
+        inner = (slice(6, -6), slice(6, -6))
+        self.assertLess(
+            np.abs(aligned[inner].astype(int) - clean[inner].astype(int)).mean(),
+            np.abs(shifted[inner].astype(int) - clean[inner].astype(int)).mean() / 4,
+        )
+
+    def test_align_rejects_a_different_scene(self):
+        rng = np.random.default_rng(5)
+        other = rng.integers(0, 255, (60, 80, 3)).astype(np.uint8)
+        self.assertIsNone(align_to(self._textured(), other))
 
 
 class TestTokens(unittest.TestCase):

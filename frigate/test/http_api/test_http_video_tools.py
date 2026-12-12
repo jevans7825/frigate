@@ -210,6 +210,23 @@ class TestHttpVideoTools(BaseTestHttp):
         self.assertEqual(incident["objects"][0]["tags"], ["theft"])
         self.assertEqual(incident["start_time"], SEGMENT_START + 2)
 
+    def test_review_evidence_pack_before_and_after(self):
+        self.insert_mock_review_segment(
+            "rev-ba", start_time=SEGMENT_START + 4, end_time=SEGMENT_START + 8
+        )
+
+        with AuthTestClient(self.app) as client:
+            response = client.get(
+                "/review/rev-ba/evidence.zip", params={"before": 3, "after": 7}
+            )
+
+        self.assertEqual(response.status_code, 200)
+        import json
+
+        incident = json.loads(self._read_pack(response.content).read("incident.json"))
+        self.assertEqual(incident["start_time"], SEGMENT_START + 1)
+        self.assertEqual(incident["end_time"], SEGMENT_START + 15)
+
     def test_range_evidence_pack_limits(self):
         with AuthTestClient(self.app) as client:
             too_long = client.get(
