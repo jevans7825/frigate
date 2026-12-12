@@ -61,7 +61,7 @@ export function followTransform(input: FollowInput): FollowTransform {
   };
 }
 
-type Candidate = {
+export type Candidate = {
   id: string;
   box: [number, number, number, number];
   stationary: boolean;
@@ -100,4 +100,70 @@ export function movedEnough(
     Math.abs(last.x - next.x) > 24 ||
     Math.abs(last.y - next.y) > 24
   );
+}
+
+export type RecordedTrack = {
+  id: string;
+  label: string;
+  // width and height as fractions of the frame
+  size: [number, number];
+  // box centers as fractions of the frame, with their times
+  path: [number, number, number][];
+};
+
+// how far past the ends of a path an object still counts as there
+const PATH_SLACK_S = 1.5;
+
+/**
+ * Where each followed object is at a moment of recorded footage, as boxes in
+ * fractions of the frame, found by interpolating along its path.
+ */
+export function recordedBoxes(
+  tracks: RecordedTrack[],
+  time: number,
+): Candidate[] {
+  const boxes: Candidate[] = [];
+
+  for (const track of tracks) {
+    const path = track.path;
+
+    if (
+      !path.length ||
+      time < path[0][2] - PATH_SLACK_S ||
+      time > path[path.length - 1][2] + PATH_SLACK_S
+    ) {
+      continue;
+    }
+
+    let x = path[0][0];
+    let y = path[0][1];
+
+    for (let i = 0; i < path.length; i++) {
+      const [px, py, pt] = path[i];
+
+      if (pt <= time) {
+        x = px;
+        y = py;
+        continue;
+      }
+
+      if (i > 0) {
+        const [ax, ay, at] = path[i - 1];
+        const along = pt > at ? (time - at) / (pt - at) : 0;
+        x = ax + (px - ax) * along;
+        y = ay + (py - ay) * along;
+      }
+
+      break;
+    }
+
+    const [w, h] = track.size;
+    boxes.push({
+      id: track.id,
+      box: [x - w / 2, y - h / 2, x + w / 2, y + h / 2],
+      stationary: false,
+    });
+  }
+
+  return boxes;
 }

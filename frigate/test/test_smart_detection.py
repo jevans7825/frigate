@@ -13,6 +13,7 @@ from frigate.config.smart_detection import (
     VisitorLogConfig,
     check_shared_devices,
 )
+from frigate.smart_detection.follow import recorded_track
 from frigate.smart_detection.left_behind import (
     AlertKind,
     LeftBehindWatcher,
@@ -346,3 +347,21 @@ class TestSharedDevices(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRecordedTrack(unittest.TestCase):
+    def test_path_becomes_box_centers(self):
+        track = recorded_track(
+            "a",
+            "person",
+            {
+                "box": [0.1, 0.2, 0.1, 0.4],
+                "path_data": [[[0.5, 0.9], 100.0], [[0.6, 0.9], 101.0], "bad"],
+            },
+        )
+
+        self.assertEqual(track["size"], [0.1, 0.4])
+        self.assertEqual(track["path"], [[0.5, 0.7, 100.0], [0.6, 0.7, 101.0]])
+
+    def test_no_path(self):
+        self.assertIsNone(recorded_track("a", "person", {"box": [0, 0, 1, 1]}))

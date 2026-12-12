@@ -164,3 +164,34 @@ class TestHttpSmartDetection(BaseTestHttp):
         self.assertEqual(body["models"][0]["scene"], "default")
         self.assertEqual(body["models"][0]["cameras"], ["front_door"])
         self.assertFalse(body["models"][0]["devices"][0]["shared"])
+
+    def test_follow_recorded(self):
+        Event.insert(
+            id="p1",
+            label="person",
+            camera="front_door",
+            start_time=100,
+            end_time=200,
+            top_score=100,
+            score=0,
+            false_positive=False,
+            zones=[],
+            thumbnail="",
+            region=[],
+            box=[],
+            area=0,
+            has_clip=True,
+            has_snapshot=True,
+            data={"box": [0.1, 0.1, 0.1, 0.2], "path_data": [[[0.5, 0.5], 150]]},
+        ).execute()
+
+        with AuthTestClient(self.app) as client:
+            body = client.get(
+                "/smart/follow/front_door/recorded?after=0&before=300"
+            ).json()
+            none = client.get(
+                "/smart/follow/front_door/recorded?after=300&before=400"
+            ).json()
+
+        self.assertEqual(body["tracks"][0]["path"], [[0.5, 0.4, 150.0]])
+        self.assertEqual(none["tracks"], [])

@@ -4787,6 +4787,55 @@ paths:
       security:
         - frigateUserAuth: []
       x-required-role: camera
+  /smart/follow/{camera_name}/recorded:
+    get:
+      tags:
+        - Smart Detection
+      summary: Object paths for following recorded footage
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Where each followed object was over a recorded period.
+
+        Each track has the object's size and a path of box centers, all as
+        fractions of the frame, so playback can pan and zoom along with it.
+      operationId: follow_recorded_smart_follow__camera_name__recorded_get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+        - name: after
+          in: query
+          required: true
+          schema:
+            type: number
+            title: After
+        - name: before
+          in: query
+          required: true
+          schema:
+            type: number
+            title: Before
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
   /smart/models:
     get:
       tags:

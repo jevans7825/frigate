@@ -18,6 +18,7 @@ from frigate.api.defs.tags import Tags
 from frigate.config import FrigateConfig
 from frigate.models import Event, SmartAlert, ZoneOccupancy
 from frigate.smart_detection import get_monitor
+from frigate.smart_detection.follow import recorded_track
 from frigate.smart_detection.occupancy import fill_history
 from frigate.smart_detection.visitors import (
     DEFAULT_PETS,
@@ -404,6 +405,56 @@ def follow(request: Request, camera_name: str) -> JSONResponse:
                 if not obj.get("false_positive")
                 and (not labels or obj.get("label") in labels)
             ],
+        }
+    )
+
+
+@router.get(
+    "/smart/follow/{camera_name}/recorded",
+    dependencies=[Depends(require_camera_access)],
+    summary="Object paths for following recorded footage",
+)
+def follow_recorded(
+    request: Request, camera_name: str, after: float, before: float
+) -> JSONResponse:
+    """Where each followed object was over a recorded period.
+
+    Each track has the object's size and a path of box centers, all as
+    fractions of the frame, so playback can pan and zoom along with it.
+    """
+    config: FrigateConfig = request.app.frigate_config
+
+    if camera_name not in config.cameras:
+        return JSONResponse(
+            content={"success": False, "message": "Camera not found"},
+            status_code=404,
+        )
+
+    # an hour of footage at most
+    before = min(before, after + 3600)
+    labels = config.smart_detection.virtual_ptz.labels
+    query = Event.select(
+        Event.id, Event.label, Event.start_time, Event.end_time, Event.data
+    ).where(
+        (Event.camera == camera_name)
+        & (Event.false_positive == False)  # noqa: E712
+        & (Event.start_time <= before)
+        & ((Event.end_time >= after) | (Event.end_time.is_null()))
+    )
+
+    if labels:
+        query = query.where(Event.label << labels)
+
+    tracks = [
+        track
+        for event in query.order_by(Event.start_time).limit(500)
+        if (track := recorded_track(event.id, event.label, event.data or {}))
+    ]
+
+    return JSONResponse(
+        content={
+            "max_zoom": config.smart_detection.virtual_ptz.max_zoom,
+            "tracks": tracks,
         }
     )
 
