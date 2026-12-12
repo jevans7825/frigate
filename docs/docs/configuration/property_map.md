@@ -21,6 +21,8 @@ An admin sets the map up on the **Edit map** tab. The layout is kept in the data
 
 Each tracked object is a dot on the map, colored by label, with its name if face recognition knows it. Click a dot, or **Follow** in the list, to open that camera's live view with Follow (virtual PTZ) already on that object. Orange rings around cameras with audio grow with how loud it is there.
 
+Point at a camera to see a small live picture from it, refreshed every second. Tap or click a camera to keep its preview open beside the map, with a button to open its live view.
+
 ## Coverage map
 
 Shows what each camera sees, cut off by walls, and colors the property by how many cameras see each part: red for blind spots, light green for one camera, darker green for two or more. Switch cameras off to see what you would lose without them.

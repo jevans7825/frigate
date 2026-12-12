@@ -24,7 +24,7 @@
   },
   "live": {
     "showViews": "Show camera views",
-    "hint": "Dots are what the cameras see right now. Click one to follow it in the live view; Follow moves to the next camera when they walk out of view. Orange rings grow with how loud it is at each camera.",
+    "hint": "Dots are what the cameras see right now. Click one to follow it in the live view; Follow moves to the next camera when they walk out of view. Point at or tap a camera to see what it sees. Orange rings grow with how loud it is at each camera.",
     "nowSeen": "On the map now",
     "nobody": "Nothing in view right now.",
     "still": "still",
@@ -144,5 +144,10 @@
     "clear": "Start over",
     "cancel": "Cancel",
     "save": "Use these spots"
+  },
+  "preview": {
+    "openLive": "Open live view",
+    "open": "Open {{camera}} live",
+    "close": "Close preview"
   }
 }

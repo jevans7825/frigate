@@ -5198,7 +5198,7 @@ paths:
       description: |-
         **Access:** Authenticated user with access to the referenced camera.
 
-        Returns a recorded frame after cropping, upscaling, denoising, sharpening, and contrast lifting. Crop values are relative to the frame (0 to 1). stack combines several frames sampled a quarter second apart around the time, aligned to each other, which helps on still subjects.
+        Returns a recorded frame after cropping, upscaling, denoising, sharpening, and contrast lifting. Crop values are relative to the frame (0 to 1). stack combines several frames sampled a quarter second apart around the time, following the subject if it moves. straighten levels a tilted plate. ai upscales with an AI model that draws plausible detail. The X-Frames-Used, X-Frames-Total, and X-Enhance-AI headers describe the result.
       operationId: 
         enhanced_frame__camera_name__recordings__frame_time__enhanced_jpg_get
       parameters:
@@ -5293,6 +5293,151 @@ paths:
             minimum: 1
             default: 1
             title: Stack
+        - name: straighten
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Straighten
+        - name: ai
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Ai
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+  /{camera_name}/recordings/{frame_time}/read_text:
+    get:
+      tags:
+        - Video Tools
+      summary: Read a plate or text in a recorded frame
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Enhances the boxed area like enhanced.jpg, then reads the text in each lined up frame with the license plate recognition models and votes on the result. Needs license plate recognition turned on. AI upscaling is never used for reading, since it can invent letters.
+      operationId: read_text__camera_name__recordings__frame_time__read_text_get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+        - name: frame_time
+          in: path
+          required: true
+          schema:
+            type: number
+            title: Frame Time
+        - name: x
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            minimum: 0
+            default: 0.0
+            title: X
+        - name: y
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            minimum: 0
+            default: 0.0
+            title: Y
+        - name: w
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            exclusiveMinimum: 0
+            default: 1.0
+            title: W
+        - name: h
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            exclusiveMinimum: 0
+            default: 1.0
+            title: H
+        - name: scale
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 4
+            minimum: 1
+            default: 2.0
+            title: Scale
+        - name: denoise
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+            title: Denoise
+        - name: sharpen
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 3
+            minimum: 0
+            default: 1.0
+            title: Sharpen
+        - name: contrast
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+            title: Contrast
+        - name: stack
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 15
+            minimum: 1
+            default: 1
+            title: Stack
+        - name: straighten
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Straighten
+        - name: ai
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Ai
       responses:
         '200':
           description: Successful Response

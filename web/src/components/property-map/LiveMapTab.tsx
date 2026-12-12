@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import useSWR from "swr";
@@ -12,6 +12,7 @@ import {
   PropertyMapResponse,
 } from "@/types/propertyMap";
 import { useCameraFriendlyName } from "@/components/insights/names";
+import CameraPreview from "./CameraPreview";
 import MapCanvas from "./MapCanvas";
 import SoundMarker from "./SoundMarker";
 import { requestFollow } from "./followHandoff";
@@ -36,6 +37,26 @@ export default function LiveMapTab({ map, imageVersion }: LiveMapTabProps) {
   const layout = map.layout;
   const unit = Math.max(layout.width, layout.height) / 100;
   const placed = Object.keys(layout.cameras);
+
+  // a tapped camera stays open; a hovered one closes when the mouse leaves
+  // both the camera and its preview, after a moment to move between them
+  const [pinned, setPinned] = useState<string>();
+  const [hovered, setHovered] = useState<string>();
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const keepHover = useCallback(() => clearTimeout(hideTimer.current), []);
+  const onCameraHover = useCallback((camera: string | null) => {
+    clearTimeout(hideTimer.current);
+
+    if (camera) {
+      setHovered(camera);
+    } else {
+      hideTimer.current = setTimeout(() => setHovered(undefined), 300);
+    }
+  }, []);
+  const leavePreview = useCallback(() => onCameraHover(null), [onCameraHover]);
+  useEffect(() => () => clearTimeout(hideTimer.current), []);
 
   const follow = (obj: LiveMapObject) => {
     requestFollow(obj.camera, obj.id);
@@ -70,7 +91,25 @@ export default function LiveMapTab({ map, imageVersion }: LiveMapTabProps) {
           cones={showCones ? placed : []}
           coneOpacity={0.1}
           cameraName={cameraName}
-          onCameraClick={(camera) => navigate(`/#${camera}`)}
+          onCameraClick={(camera) =>
+            setPinned((current) => (current === camera ? undefined : camera))
+          }
+          onCameraHover={onCameraHover}
+          overlay={
+            hovered &&
+            hovered !== pinned && (
+              <CameraPreview
+                camera={hovered}
+                layout={layout}
+                cameraName={cameraName}
+                pinned={false}
+                onOpen={() => navigate(`/#${hovered}`)}
+                onClose={() => setHovered(undefined)}
+                onPointerEnter={keepHover}
+                onPointerLeave={leavePreview}
+              />
+            )
+          }
         >
           {Object.entries(live?.levels ?? {}).map(([camera, level]) => {
             const placement = layout.cameras[camera];
@@ -136,6 +175,16 @@ export default function LiveMapTab({ map, imageVersion }: LiveMapTabProps) {
         <div className="text-xs text-muted-foreground">{t("live.hint")}</div>
       </div>
       <div className="flex w-full flex-col gap-2 lg:w-72">
+        {pinned && (
+          <CameraPreview
+            camera={pinned}
+            layout={layout}
+            cameraName={cameraName}
+            pinned
+            onOpen={() => navigate(`/#${pinned}`)}
+            onClose={() => setPinned(undefined)}
+          />
+        )}
         <div className="font-medium">{t("live.nowSeen")}</div>
         {objects.length === 0 ? (
           <div className="text-sm text-muted-foreground">

@@ -197,6 +197,37 @@ test.describe("Property map @high @mobile", () => {
     await expect(page).toHaveURL(/#backyard|#front_door/);
   });
 
+  test("tapping a camera shows its live preview", async ({ frigateApp }) => {
+    await frigateApp.gotoAndWait("/map", "text=On the map now");
+    const page = frigateApp.page;
+    const requested: string[] = [];
+    await page.route("**/api/front_door/latest.webp**", (route) => {
+      requested.push(route.request().url());
+      return route.fulfill({ status: 404, body: "" });
+    });
+
+    await page.getByTestId("map-camera-front_door").click();
+    const preview = page.getByTestId("map-preview-front_door");
+    await expect(preview).toBeVisible();
+    // the picture refreshes while the preview is open
+    await expect.poll(() => requested.length).toBeGreaterThan(1);
+
+    await preview.getByRole("button", { name: "Open live view" }).click();
+    await expect(page).toHaveURL(/#front_door/);
+  });
+
+  test("tapping the camera again closes the preview", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.gotoAndWait("/map", "text=On the map now");
+    const page = frigateApp.page;
+
+    await page.getByTestId("map-camera-front_door").click();
+    await expect(page.getByTestId("map-preview-front_door")).toBeVisible();
+    await page.getByRole("button", { name: "Close preview" }).click();
+    await expect(page.getByTestId("map-preview-front_door")).toHaveCount(0);
+  });
+
   test("coverage map shows blind spots", async ({ frigateApp }) => {
     await frigateApp.gotoAndWait("/map?tab=coverage", "text=Blind spots");
     const page = frigateApp.page;

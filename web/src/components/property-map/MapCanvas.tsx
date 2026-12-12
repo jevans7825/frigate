@@ -25,6 +25,8 @@ type MapCanvasProps = {
   showLinks?: boolean;
   cameraName: (camera: string) => string;
   onCameraClick?: (camera: string) => void;
+  // a pointer moving onto a camera (its name) or off it (null)
+  onCameraHover?: (camera: string | null) => void;
   onCameraPointerDown?: (
     camera: string,
     event: PointerEvent<SVGGElement>,
@@ -37,6 +39,9 @@ type MapCanvasProps = {
   underlay?: ReactNode;
   // drawn over the cameras, in map units
   children?: ReactNode;
+  // HTML laid over the map, such as a camera preview; position it with
+  // percentages of the map's width and height
+  overlay?: ReactNode;
   className?: string;
 };
 
@@ -58,6 +63,7 @@ export default function MapCanvas({
   showLinks = false,
   cameraName,
   onCameraClick,
+  onCameraHover,
   onCameraPointerDown,
   onPointerDown,
   onPointerMove,
@@ -65,6 +71,7 @@ export default function MapCanvas({
   onDoubleClick,
   underlay,
   children,
+  overlay,
   className,
 }: MapCanvasProps) {
   const apiHost = useApiHost();
@@ -225,6 +232,16 @@ export default function MapCanvas({
               )}
               opacity={dimmed ? 0.4 : 1}
               onClick={onCameraClick ? () => onCameraClick(name) : undefined}
+              onPointerEnter={
+                onCameraHover
+                  ? (e) => e.pointerType === "mouse" && onCameraHover(name)
+                  : undefined
+              }
+              onPointerLeave={
+                onCameraHover
+                  ? (e) => e.pointerType === "mouse" && onCameraHover(null)
+                  : undefined
+              }
               onPointerDown={
                 onCameraPointerDown
                   ? (e) => onCameraPointerDown(name, e)
@@ -267,6 +284,7 @@ export default function MapCanvas({
         })}
         {children}
       </svg>
+      {overlay}
     </div>
   );
 }
