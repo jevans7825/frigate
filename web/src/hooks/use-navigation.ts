@@ -10,6 +10,7 @@ import {
   LuClapperboard,
   LuConstruction,
   LuLayoutGrid,
+  LuRadar,
 } from "react-icons/lu";
 import { MdCategory, MdChat, MdVideoLibrary } from "react-icons/md";
 import { TbFaceId } from "react-icons/tb";
@@ -28,6 +29,7 @@ export const ID_CHAT = 8;
 export const ID_MULTIVIEW = 101;
 export const ID_AUDIO = 102;
 export const ID_HIGHLIGHTS = 103;
+export const ID_INSIGHTS = 104;
 
 export default function useNavigation(
   variant: "primary" | "secondary" = "primary",
@@ -115,6 +117,13 @@ export default function useNavigation(
           title: "views/videoTools:nav.highlights",
           url: "/highlights",
           enabled: hasRecordingCameras,
+        },
+        {
+          id: ID_INSIGHTS,
+          variant,
+          icon: LuRadar,
+          title: "views/insights:nav",
+          url: "/insights",
         },
         {
           id: ID_PLAYGROUND,

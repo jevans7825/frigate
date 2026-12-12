@@ -92,6 +92,7 @@ const sidebars: SidebarsConfig = {
           "configuration/camera_specific",
           "configuration/household",
           "configuration/video_tools",
+          "configuration/smart_detection",
         ],
       },
       {

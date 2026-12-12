@@ -80,7 +80,11 @@
     "cameras": "Cameras",
     "noCameras": "Choose at least one camera",
     "leader": "Main",
-    "makeLeader": "Click a camera to make it the main one. The others follow its time.",
+    "makeLeader": "Click a camera to make it the main one. The others follow its time. Drag a camera by its name, or use its arrows, to move it.",
+    "dragToMove": "Drag to move this camera",
+    "moveEarlier": "Move {{camera}} earlier",
+    "moveLater": "Move {{camera}} later",
+    "follow": "Follow a person on {{camera}} (virtual PTZ)",
     "jumpTo": "Jump to",
     "back": "Back"
   },

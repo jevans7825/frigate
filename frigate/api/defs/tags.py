@@ -20,4 +20,5 @@ class Tags(Enum):
     preview = "Preview"
     recordings = "Recordings"
     review = "Review"
+    smart_detection = "Smart Detection"
     video_tools = "Video Tools"

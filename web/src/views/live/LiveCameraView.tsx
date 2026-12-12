@@ -42,6 +42,8 @@ import {
 } from "@/types/live";
 import { RecordingStartingPoint } from "@/types/record";
 import InstantRewindButton from "@/components/video-tools/InstantRewindButton";
+import VirtualPtzFollower from "@/components/smart-detection/VirtualPtzFollower";
+import { TbFocusCentered } from "react-icons/tb";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   isDesktop,
@@ -171,6 +173,8 @@ export default function LiveCameraView({
 
   const [mic, setMic] = useState(false);
   const [debug, setDebug] = useState(false);
+  // fork addition: virtual PTZ follow view
+  const [follow, setFollow] = useState(false);
   // error fallback latches, layered on top in preferredLiveMode
   const [webRTC, setWebRTC] = useState(false);
   const [lowBandwidth, setLowBandwidth] = useState(false);
@@ -669,6 +673,11 @@ export default function LiveCameraView({
       panning={{ disabled: clickOverlay }}
     >
       <Toaster position="top-center" closeButton={true} />
+      <VirtualPtzFollower
+        camera={camera.name}
+        enabled={follow && !debug && !clickOverlay && cameraEnabled}
+        frameRef={clickOverlayRef}
+      />
       <div
         ref={mainRef}
         className={
@@ -763,6 +772,17 @@ export default function LiveCameraView({
                     : t("button.fullscreen", { ns: "common" })
                 }
                 onClick={toggleFullscreen}
+              />
+            )}
+            {camera.onvif.host == "" && (
+              <CameraFeatureToggle
+                className="p-2 md:p-0"
+                variant={fullscreen ? "overlay" : "primary"}
+                Icon={TbFocusCentered}
+                isActive={follow}
+                title={t("follow.title", { ns: "views/insights" })}
+                onClick={() => setFollow(!follow)}
+                disabled={!cameraEnabled || debug || clickOverlay}
               />
             )}
             {!isIOS && !isFirefox && preferredLiveMode != "jsmpeg" && (

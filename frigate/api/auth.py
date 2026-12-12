@@ -124,6 +124,7 @@ def require_admin_by_default():
         "/vod/",  # /vod/{camera_name}/...
         "/notifications/",  # /notifications/pubkey, /notifications/register
         "/share/",  # /share/{token} public clip links, the token grants access
+        "/smart/",  # fork insights; camera-scoped, /smart/models enforces admin
     )
 
     async def admin_checker(request: Request):

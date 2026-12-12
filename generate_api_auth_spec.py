@@ -65,6 +65,7 @@ from frigate.api import (
     preview,
     record,
     review,
+    smart_detection,
     video_tools,
 )
 from frigate.api import app as main_app
@@ -154,6 +155,7 @@ ROUTERS = [
     hardware.router,
     notices.router,
     household.router,
+    smart_detection.router,
     video_tools.router,
     household.notes_router,
     event.router,

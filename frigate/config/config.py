@@ -80,6 +80,7 @@ from .mqtt import MqttConfig
 from .network import NetworkingConfig
 from .profile import ProfileDefinitionConfig
 from .proxy import ProxyConfig
+from .smart_detection import SmartDetectionConfig, check_shared_devices
 from .telemetry import TelemetryConfig
 from .tls import TlsConfig
 from .ui import UIConfig
@@ -726,6 +727,12 @@ class FrigateConfig(FrigateBaseModel):
         description="Clip tools: expiring share links and daily highlight reels.",
     )
 
+    smart_detection: SmartDetectionConfig = Field(
+        default_factory=SmartDetectionConfig,
+        title="Smart detection",
+        description="Zone occupancy, left behind and taken away alerts, visitor log, pet finder, virtual PTZ, and models that share a device.",
+    )
+
     camera_groups: dict[str, CameraGroupConfig] = Field(
         default_factory=dict,
         title="Camera groups",
@@ -897,7 +904,12 @@ class FrigateConfig(FrigateBaseModel):
                 )
 
             for device in devices:
-                if device.raw in claimed_devices and not device.shareable:
+                if (
+                    device.raw in claimed_devices
+                    and not device.shareable
+                    # fork: models may share a listed device in one process
+                    and device.raw not in self.smart_detection.shared_devices
+                ):
                     other = claimed_devices[device.raw]
                     where = (
                         f"twice by model '{scene}'"
@@ -913,6 +925,13 @@ class FrigateConfig(FrigateBaseModel):
             self.models[index] = self._load_model(model, devices[0].detector)
             model_devices[scene] = devices
 
+        check_shared_devices(
+            self.smart_detection.shared_devices,
+            {
+                scene: [d.raw for d in devices]
+                for scene, devices in model_devices.items()
+            },
+        )
         self._scene_models = {model.scene: model for model in self.models}
         self._consolidate_duplicate_models(model_devices)
 

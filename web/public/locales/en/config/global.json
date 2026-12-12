@@ -1596,6 +1596,122 @@
       }
     }
   },
+  "smart_detection": {
+    "label": "Smart detection",
+    "description": "Zone occupancy, left behind and taken away alerts, visitor log, pet finder, virtual PTZ, and models that share a device.",
+    "occupancy": {
+      "label": "Zone occupancy",
+      "description": "Live object counts per zone, with a history graph.",
+      "enabled": {
+        "label": "Record zone occupancy",
+        "description": "Count the objects in each zone and keep a history of the counts for graphs."
+      },
+      "labels": {
+        "label": "Labels to count",
+        "description": "Object labels counted in each zone. Leave empty to count every label."
+      },
+      "bucket_minutes": {
+        "label": "History step",
+        "description": "Minutes covered by each point of the occupancy history."
+      },
+      "retain_days": {
+        "label": "Days of history",
+        "description": "Days of occupancy history to keep."
+      }
+    },
+    "left_behind": {
+      "label": "Left behind and taken away",
+      "description": "Alerts for objects left in view or taken away.",
+      "enabled": {
+        "label": "Left behind and taken away alerts",
+        "description": "Alert when an object is left in view, or when an object that was sitting still disappears."
+      },
+      "cameras": {
+        "label": "Cameras",
+        "description": "Cameras to watch. Leave empty for every camera."
+      },
+      "zones": {
+        "label": "Zones",
+        "description": "Only watch objects inside these zones. Leave empty to watch the whole frame."
+      },
+      "left_labels": {
+        "label": "Left behind labels",
+        "description": "Labels that raise a left behind alert when they sit still in view."
+      },
+      "left_after": {
+        "label": "Left behind after",
+        "description": "Seconds an object must sit still before it counts as left behind."
+      },
+      "taken_labels": {
+        "label": "Taken away labels",
+        "description": "Labels that raise a taken away alert when they disappear after sitting still."
+      },
+      "taken_min_present": {
+        "label": "Present for at least",
+        "description": "Seconds an object must have been sitting still before its disappearance counts as taken away."
+      },
+      "taken_confirm": {
+        "label": "Confirm for",
+        "description": "Seconds an object must stay gone before a taken away alert is sent."
+      },
+      "notify": {
+        "label": "Send notifications",
+        "description": "Send a push notification for each alert."
+      }
+    },
+    "visitor_log": {
+      "label": "Visitor log",
+      "description": "A daily log of people who came by, built from tracked objects.",
+      "cameras": {
+        "label": "Cameras",
+        "description": "Cameras that see visitors, such as the front door. Leave empty for every camera."
+      },
+      "zones": {
+        "label": "Zones",
+        "description": "Only count people who entered one of these zones, such as a porch. Leave empty to count anyone in view."
+      },
+      "merge_gap": {
+        "label": "Merge gap",
+        "description": "Sightings closer together than this many seconds count as one visit."
+      },
+      "min_duration": {
+        "label": "Shortest visit",
+        "description": "Visits shorter than this many seconds are left out, which hides people walking past."
+      }
+    },
+    "pets": {
+      "label": "Pets",
+      "description": "Pets to show on the pet finder. Leave empty to show any cat or dog.",
+      "name": {
+        "label": "Name",
+        "description": "The pet's name, shown on the pet finder."
+      },
+      "sub_label": {
+        "label": "Sub label",
+        "description": "The sub label that names this pet, from an object classification model. Leave empty to match any object with the label."
+      },
+      "cameras": {
+        "label": "Cameras",
+        "description": "Cameras to look on. Leave empty for every camera."
+      }
+    },
+    "virtual_ptz": {
+      "label": "Virtual PTZ",
+      "description": "Live view zoom that follows an object on a fixed camera.",
+      "labels": {
+        "label": "Labels to follow",
+        "description": "Object labels the live view follows when Follow is on."
+      },
+      "max_zoom": {
+        "label": "Most zoom",
+        "description": "The furthest the live view zooms in when following an object."
+      }
+    },
+    "shared_devices": {
+      "label": "Shared detection devices",
+      "description": "Devices, such as 'edgetpu:usb', that more than one model may list. One detection process holds every model on the device and runs each camera's frames through that camera's model."
+    }
+  },
   "camera_groups": {
     "label": "Camera groups",
     "description": "Configuration for named camera groups used to organize cameras in the UI.",
