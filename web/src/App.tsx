@@ -37,6 +37,9 @@ const AccessDenied = lazy(() => import("@/pages/AccessDenied"));
 const Replay = lazy(() => import("@/pages/Replay"));
 const SetupWizard = lazy(() => import("@/pages/SetupWizard"));
 const Wall = lazy(() => import("@/pages/Wall"));
+const MultiView = lazy(() => import("@/pages/MultiView"));
+const AudioReview = lazy(() => import("@/pages/AudioReview"));
+const Highlights = lazy(() => import("@/pages/Highlights"));
 
 function App() {
   const { data: config } = useSWR<FrigateConfig>("config", {
@@ -162,6 +165,9 @@ function DefaultAppView() {
               <Route path="/explore" element={<Explore />} />
               <Route path="/export" element={<Exports />} />
               <Route path="/settings" element={<Settings />} />
+              <Route path="/multiview" element={<MultiView />} />
+              <Route path="/audio" element={<AudioReview />} />
+              <Route path="/highlights" element={<Highlights />} />
             </Route>
             <Route element={<ProtectedRoute requiredRoles={["admin"]} />}>
               <Route path="/system" element={<System />} />

@@ -91,6 +91,7 @@ const sidebars: SidebarsConfig = {
           "configuration/autotracking",
           "configuration/camera_specific",
           "configuration/household",
+          "configuration/video_tools",
         ],
       },
       {

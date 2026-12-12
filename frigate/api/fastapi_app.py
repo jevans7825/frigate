@@ -31,6 +31,7 @@ from frigate.api import (
     preview,
     record,
     review,
+    video_tools,
 )
 from frigate.api import app as main_app
 from frigate.api.auth import get_jwt_secret, limiter, require_admin_by_default
@@ -158,6 +159,8 @@ def create_fastapi_app(
     app.include_router(hardware.router)
     app.include_router(notices.router)
     app.include_router(household.router)
+    # before the media router, so /share/<token>/... is not read as a camera
+    app.include_router(video_tools.router)
     # before the events router, so /events/notes is not read as an event id
     app.include_router(household.notes_router)
     app.include_router(event.router)
