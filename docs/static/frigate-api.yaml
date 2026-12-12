@@ -4529,6 +4529,283 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /smart/occupancy:
+    get:
+      tags:
+        - Smart Detection
+      summary: Live object counts per zone
+      description: |-
+        **Access:** Any authenticated user.
+
+        Count of each label in every zone right now, per camera.
+      operationId: occupancy_now_smart_occupancy_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /smart/occupancy/history:
+    get:
+      tags:
+        - Smart Detection
+      summary: Zone occupancy history
+      description: |-
+        **Access:** Any authenticated user.
+
+        Max and average counts in a zone for each history step.
+
+        Args:
+            camera: The camera the zone is on
+            zone: The zone name
+            label: One label, or omit to add up every counted label
+            hours: How far back to go
+      operationId: occupancy_history_smart_occupancy_history_get
+      parameters:
+        - name: camera
+          in: query
+          required: true
+          schema:
+            type: string
+            title: Camera
+        - name: zone
+          in: query
+          required: true
+          schema:
+            type: string
+            title: Zone
+        - name: label
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Label
+        - name: hours
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 24
+            title: Hours
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /smart/alerts:
+    get:
+      tags:
+        - Smart Detection
+      summary: Left behind and taken away alerts
+      description: |-
+        **Access:** Any authenticated user.
+
+        Recent alerts, newest first.
+      operationId: list_alerts_smart_alerts_get
+      parameters:
+        - name: camera
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera
+        - name: kind
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Kind
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /smart/alerts/{alert_id}/acknowledge:
+    post:
+      tags:
+        - Smart Detection
+      summary: Acknowledge a left behind or taken away alert
+      description: |-
+        **Access:** Any authenticated user.
+
+        Mark an alert as seen.
+      operationId: acknowledge_alert_smart_alerts__alert_id__acknowledge_post
+      parameters:
+        - name: alert_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Alert Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /smart/visitors:
+    get:
+      tags:
+        - Smart Detection
+      summary: Visitor log
+      description: |-
+        **Access:** Any authenticated user.
+
+        People who came by, grouped into visits, newest first.
+
+        Args:
+            after: Start of the period, defaults to 24 hours ago
+            before: End of the period, defaults to now
+      operationId: visitors_smart_visitors_get
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            title: After
+        - name: before
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            title: Before
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /smart/pets:
+    get:
+      tags:
+        - Smart Detection
+      summary: Pet finder
+      description: |-
+        **Access:** Any authenticated user.
+
+        Where each pet is now or was last seen, with recent sightings.
+      operationId: pets_smart_pets_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /smart/follow/{camera_name}:
+    get:
+      tags:
+        - Smart Detection
+      summary: Object boxes for the live view to follow
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Boxes of the objects the live view can follow, in detect frame pixels.
+      operationId: follow_smart_follow__camera_name__get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+  /smart/models:
+    get:
+      tags:
+        - Smart Detection
+      summary: Detection models and the cameras and devices they use
+      description: |-
+        **Access:** Admin role required.
+
+        Each configured model with its devices and cameras.
+      operationId: models_smart_models_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /{camera_name}/recordings/{frame_time}/enhanced.jpg:
     get:
       tags:

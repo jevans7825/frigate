@@ -1,0 +1,80 @@
+{
+  "nav": "Insights",
+  "documentTitle": "Insights - Frigate",
+  "title": "Insights",
+  "description": "Who and what is around: zone counts, things left or taken, visitors, pets, and the models doing the detecting.",
+  "tabs": {
+    "occupancy": "Zone occupancy",
+    "alerts": "Left behind",
+    "visitors": "Visitor log",
+    "pets": "Pet finder",
+    "models": "Models"
+  },
+  "follow": {
+    "title": "Follow (virtual PTZ)"
+  },
+  "occupancy": {
+    "disabled": "Zone occupancy is turned off. Set smart_detection.occupancy.enabled to true to record counts.",
+    "noZones": "No cameras have zones yet. Add zones to a camera to count what is in them.",
+    "labelCount": "{{label}}: {{number}}",
+    "historyTitle": "{{zone}} on {{camera}}",
+    "allLabels": "All labels",
+    "lastHours_one": "Last hour",
+    "lastHours_other": "Last {{count}} hours",
+    "most": "Most at once",
+    "average": "Average",
+    "labelCount_one": "occupancy.labelCount",
+    "labelCount_other": "occupancy.labelCount"
+  },
+  "alerts": {
+    "none": "Nothing has been left behind or taken away.",
+    "disabled": "Left behind and taken away alerts are off. Turn them on with smart_detection.left_behind.enabled.",
+    "kind": {
+      "left_behind": "Left behind",
+      "taken_away": "Taken away"
+    },
+    "viewFootage": "View footage",
+    "acknowledge": "Mark as seen",
+    "ackFailed": "Could not mark the alert as seen"
+  },
+  "visitors": {
+    "unknownOnly": "Unknown people only",
+    "summary_one": "{{count}} visit: {{known}} known, {{unknown}} unknown",
+    "summary_other": "{{count}} visits: {{known}} known, {{unknown}} unknown",
+    "none": "No visitors on this day.",
+    "visitor": "Visitor",
+    "unknown": "Unknown person",
+    "here": "Here now"
+  },
+  "pets": {
+    "none": "No pets to show. Add pets under smart_detection.pets, or track cat or dog on a camera.",
+    "hint": "Showing any cat or dog. Name your pets under smart_detection.pets to track each one.",
+    "visibleNow": "In view",
+    "onCamera": "In view on {{cameras}}",
+    "lastSeen": "Last seen on {{camera}}, {{ago}}",
+    "neverSeen": "Not seen yet",
+    "today": "Last 24 hours: {{cameras}}",
+    "trail": "Recent sightings",
+    "justNow": "just now",
+    "minutesAgo_one": "{{count}} minute ago",
+    "minutesAgo_other": "{{count}} minutes ago",
+    "hoursAgo_one": "{{count}} hour ago",
+    "hoursAgo_other": "{{count}} hours ago",
+    "daysAgo_one": "{{count}} day ago",
+    "daysAgo_other": "{{count}} days ago"
+  },
+  "models": {
+    "intro": "Each camera runs the model whose scene matches its detect scene. A device listed under smart_detection.shared_devices runs all of its models in one process, so one Coral can serve two models.",
+    "shared": "Shared",
+    "runs": "Runs: {{scenes}}",
+    "load": "{{busy}}% busy · {{fps}} detections/s · {{ms}} ms each",
+    "roomForMore": "Plenty of room for more cameras or a second model.",
+    "gettingBusy": "Getting busy. A second model here may slow detection down.",
+    "full": "Close to full. Move a model or some cameras to another device.",
+    "devices": "Devices: {{devices}}",
+    "cameras": "Cameras: {{cameras}}",
+    "noCameras": "No cameras use this model yet.",
+    "labels_one": "{{count}} label",
+    "labels_other": "{{count}} labels"
+  }
+}

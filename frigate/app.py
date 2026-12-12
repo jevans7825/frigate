@@ -74,9 +74,11 @@ from frigate.models import (
     Regions,
     ReviewSegment,
     ShareLink,
+    SmartAlert,
     Timeline,
     Trigger,
     User,
+    ZoneOccupancy,
 )
 from frigate.notices import install_registry
 from frigate.notices.registry import NoticeRegistry
@@ -89,6 +91,13 @@ from frigate.record.cleanup import RecordingCleanup
 from frigate.record.export import migrate_exports
 from frigate.record.record import RecordProcess
 from frigate.review.review import ReviewProcess
+from frigate.smart_detection import set_monitor as set_smart_monitor
+from frigate.smart_detection.monitor import SmartDetectionMonitor, SmartFrameSource
+from frigate.smart_detection.sharing import (
+    is_shared_device,
+    share_detection_queues,
+    start_shared_detectors,
+)
 from frigate.stats.emitter import StatsEmitter
 from frigate.stats.util import stats_init
 from frigate.storage import StorageMaintainer
@@ -117,6 +126,8 @@ class FrigateApp:
         self.detection_queues: dict[str, Queue] = {
             model.scene: mp.Queue() for model in config.models
         }
+        # fork: models on a shared device read one queue
+        share_detection_queues(config, self.detection_queues)
         self.detectors: dict[str, ObjectDetectProcess] = {}
         self.detection_shms: list[mp.shared_memory.SharedMemory] = []
         self.log_queue: Queue = mp.Queue()
@@ -327,6 +338,8 @@ class FrigateApp:
             User,
             Trigger,
             ShareLink,
+            ZoneOccupancy,
+            SmartAlert,
         ]
         self.db.bind(models)
 
@@ -446,6 +459,11 @@ class FrigateApp:
         for model in self.config.models:
             for device in self.config.devices_for_model(model):
                 name = next(names)
+
+                # fork: started below, one process for all of its models
+                if is_shared_device(self.config, device):
+                    continue
+
                 self.detectors[name] = ObjectDetectProcess(
                     name,
                     self.detection_queues[model.scene],
@@ -454,6 +472,12 @@ class FrigateApp:
                     build_detector_config(device, model),
                     self.stop_event,
                 )
+
+        self.detectors.update(
+            start_shared_detectors(
+                self.config, self.detection_queues, model_cameras, self.stop_event
+            )
+        )
 
     def start_ptz_autotracker(self) -> None:
         self.ptz_autotracker_thread = PtzAutoTracker(
@@ -560,6 +584,16 @@ class FrigateApp:
         )
         set_monitor(self.household_monitor)
         self.household_monitor.start()
+
+    def start_smart_detection(self) -> None:
+        self.smart_detection_monitor = SmartDetectionMonitor(
+            self.config,
+            SmartFrameSource(self.detected_frames_processor),
+            self.dispatcher,
+            self.stop_event,
+        )
+        set_smart_monitor(self.smart_detection_monitor)
+        self.smart_detection_monitor.start()
 
     def start_video_tools(self) -> None:
         self.video_tools_scheduler = VideoToolsScheduler(self.config, self.stop_event)
@@ -744,6 +778,7 @@ class FrigateApp:
         self.start_event_cleanup()
         self.start_record_cleanup()
         self.start_household_monitor()
+        self.start_smart_detection()
         self.start_video_tools()
         self.start_watchdog()
 

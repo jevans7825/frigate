@@ -2,6 +2,7 @@ import { IconName } from "@/components/icons/IconPicker";
 import { TriggerAction, TriggerType } from "./trigger";
 import { LivePlayerMode } from "./live";
 import { VideoToolsConfig } from "./videoTools";
+import { SmartDetectionConfig } from "./smartDetection";
 
 export interface UiConfig {
   timezone?: string;
@@ -456,6 +457,7 @@ export interface FrigateConfig {
 
   // fork addition
   video_tools?: VideoToolsConfig;
+  smart_detection?: SmartDetectionConfig;
 
   audio: {
     enabled: boolean;
