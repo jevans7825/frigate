@@ -35,8 +35,8 @@
       "showAll": "Show all again",
       "showAllTitle": "Show all hidden notices?",
       "showAllDesc": "Every acknowledged and muted notice returns to the Notices list, including config and stream checks.",
-      "firstSeen_one": "First seen {{time}}",
-      "firstSeen_other": "First seen {{time}} · {{count}} times",
+      "occurred_one": "Occurred {{time}}",
+      "occurred_other": "Last occurred {{lastTime}} · {{count}} times since {{time}}",
       "acknowledgedAt": "Acknowledged {{time}}",
       "mutedAt": "Muted {{time}}",
       "filter": {
@@ -57,6 +57,7 @@
         "failed_login_one": "Failed login attempt for {{user}}",
         "failed_login_other": "Failed login attempts for {{user}}",
         "update_available": "Frigate {{version}} is available",
+        "analytics_prompt": "Consider sharing anonymous usage statistics to help the developers improve Frigate",
         "camera_offline": "Camera has sent no video for over {{seconds}} seconds",
         "camera_tamper": "Camera may have been tampered with: {{reasons}}"
       },

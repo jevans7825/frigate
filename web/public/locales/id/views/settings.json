@@ -1127,13 +1127,6 @@
             "title": "Konfirmasi Kata Sandi",
             "placeholder": "Konfirmasi Kata Sandi"
           },
-          "strength": {
-            "title": "Kekuatan kata sandi: ",
-            "weak": "Lemah",
-            "medium": "Sedang",
-            "strong": "Kuat",
-            "veryStrong": "Sangat Kuat"
-          },
           "requirements": {
             "title": "Persyaratan kata sandi:",
             "length": "Setidaknya 12 karakter"
@@ -1317,8 +1310,6 @@
     },
     "apiKey": {
       "title": "Kunci API Frigate+",
-      "validated": "Kunci API Frigate+ terdeteksi dan tervalidasi",
-      "notValidated": "Kunci API Frigate+ tidak terdeteksi atau tidak tervalidasi",
       "desc": "Kunci API Frigate+ memungkinkan integrasi dengan layanan Frigate+.",
       "plusLink": "Baca lebih lanjut tentang Frigate+"
     },
@@ -2008,13 +1999,6 @@
     "scene": {
       "label": "Scene",
       "description": "Lingkungan yang menjadi tujuan model ini. Kamera memilih model dengan menetapkan scene yang sama dalam pengaturan deteksinya, sedangkan model dengan scene “all” digunakan oleh setiap kamera yang tidak menetapkan scene."
-    },
-    "scenes": {
-      "all": "Semua kamera",
-      "indoor": "Dalam ruangan",
-      "outdoor": "Luar ruangan",
-      "indoor_thermal": "Termal dalam ruangan",
-      "outdoor_thermal": "Termal luar ruangan"
     },
     "hardware": {
       "label": "Perangkat keras",

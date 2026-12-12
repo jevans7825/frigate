@@ -245,6 +245,30 @@
         "quality": {
             "description": "Qualidade de codificação para o fluxo jsmpeg (1 para a mais alta, 31 para a mais baixa).",
             "label": "Qualidade da transmissão"
+        },
+        "transcode": {
+            "description": "Streams ao vivo de baixa qualidade transcodificados sob demanda por go2rtc.",
+            "label": "Transmissões transcodificadas",
+            "enabled": {
+                "label": "Habilitar Transcodificação de Transmissões",
+                "description": "Adicione transmissões ao vivo de qualidade inferior, que o go2rtc transcodifica em tempo real enquanto alguém as assiste."
+            },
+            "qualities": {
+                "bitrate": {
+                    "label": "Taxa de bits",
+                    "description": "Taxa de bits de vídeo alvo e máxima, em kbps."
+                },
+                "height": {
+                    "label": "Altura",
+                    "description": "Altura de saída em pixels; a largura segue a proporção da fonte."
+                },
+                "label": "Qualidades",
+                "description": "Um fluxo transcodificado é adicionado por nível de qualidade."
+            },
+            "source": {
+                "label": "Fluxo de origem",
+                "description": "Fluxo do go2rtc para transcodificação. O padrão é o primeiro fluxo ao vivo."
+            }
         }
     },
     "motion": {
@@ -257,7 +281,7 @@
             "description": "Limiar de diferença de pixels utilizado pelo detector de movimento; valores mais altos reduzem a sensibilidade (faixa de 1 a 255)."
         },
         "lightning_threshold": {
-            "label": "Limiar de relâmpago",
+            "label": "Limiar de iluminação",
             "description": "Limite para detectar e ignorar picos breves de luminosidade (valores mais baixos indicam maior sensibilidade; valores entre 0,3 e 1,0). Isso não impede totalmente a detecção de movimento; apenas faz com que o detector pare de analisar quadros adicionais assim que o limite é excedido. Gravações baseadas em movimento continuam sendo geradas durante esses eventos."
         },
         "skip_motion_threshold": {
@@ -765,6 +789,10 @@
         "cooldown": {
             "label": "Intervalo de espera",
             "description": "Intervalo (em segundos) entre notificações para evitar o envio excessivo de mensagens aos destinatários."
+        },
+        "ttl": {
+            "label": "Notificação TTL",
+            "description": "Veja como o serviço de notificações (push) lida com uma notificação enviada enquanto um alerta está ativo, caso o seu dispositivo não possa ser contatado: a opção \"imediata\" (immediate) entrega a notificação na hora ou a descarta; a opção \"confiável\" (reliable) continua tentando realizar a entrega por até 30 segundos. A notificação enviada quando um alerta termina é sempre mantida por até uma hora."
         }
     },
     "onvif": {

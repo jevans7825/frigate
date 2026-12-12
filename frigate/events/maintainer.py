@@ -42,6 +42,7 @@ def should_update_db(prev_event: dict[str, Any], current_event: dict[str, Any]) 
             or prev_event["recognized_license_plate"]
             != current_event["recognized_license_plate"]
             or prev_event["path_data"] != current_event["path_data"]
+            or prev_event["max_severity"] != current_event["max_severity"]
         ):
             return True
     return False
@@ -94,7 +95,7 @@ class EventProcessor(threading.Thread):
             if update == None:
                 continue
 
-            source_type, event_type, camera, _, event_data = update
+            source_type, event_type, camera, _, event_data, _ = update
 
             logger.debug(
                 f"Event received: {source_type} {event_type} {camera} {event_data['id']}"

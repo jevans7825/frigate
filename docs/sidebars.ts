@@ -131,11 +131,12 @@ const sidebars: SidebarsConfig = {
         label: "Advanced Configuration",
         items: [
           "configuration/advanced/system",
+          "configuration/advanced/analytics",
           "configuration/advanced/reference",
           {
             type: "link",
             label: "Go2RTC Configuration Reference",
-            href: "https://github.com/AlexxIT/go2rtc/tree/v1.9.14#configuration",
+            href: "https://github.com/AlexxIT/go2rtc/tree/v1.10.0#configuration",
           } as PropSidebarItemLink,
         ],
       },
@@ -162,6 +163,7 @@ const sidebars: SidebarsConfig = {
     ],
     "Frigate+": [
       "plus/index",
+      "plus/choosing_a_model",
       "plus/annotating",
       "plus/first_model",
       "plus/faq",

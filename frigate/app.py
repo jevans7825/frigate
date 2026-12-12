@@ -4,6 +4,7 @@ import multiprocessing as mp
 import os
 import secrets
 import shutil
+import sys
 from collections.abc import Callable
 from multiprocessing import Queue
 from multiprocessing.managers import DictProxy, SyncManager
@@ -15,6 +16,7 @@ import uvicorn
 from peewee import SqliteDatabase
 from peewee_migrate import Router
 
+from frigate.analytics.reporter import AnalyticsReporter
 from frigate.api.auth import hash_password
 from frigate.api.fastapi_app import create_fastapi_app
 from frigate.camera import CameraMetrics, PTZMetrics
@@ -78,7 +80,7 @@ from frigate.models import (
 from frigate.notices import install_registry
 from frigate.notices.registry import NoticeRegistry
 from frigate.object_detection.base import ObjectDetectProcess
-from frigate.object_detection.util import detection_frame_size
+from frigate.object_detection.util import create_detection_input_shm
 from frigate.output.output import OutputProcess
 from frigate.ptz.autotrack import PtzAutoTracker
 from frigate.ptz.onvif import OnvifController
@@ -93,7 +95,7 @@ from frigate.timeline import TimelineProcessor
 from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.builtin import empty_and_close_queue
 from frigate.util.image import UntrackedSharedMemory
-from frigate.util.ownership import chown_to_runtime
+from frigate.util.ownership import chown_to_runtime, find_unwritable_database_path
 from frigate.util.process import FrigateProcess
 from frigate.util.runtime_deps import RuntimeDependencyError
 from frigate.util.services import set_file_limit
@@ -118,9 +120,7 @@ class FrigateApp:
         self.log_queue: Queue = mp.Queue()
         self.camera_metrics: DictProxy = self.metrics_manager.dict()
 
-        self.embeddings_metrics = DataProcessorMetrics(
-            self.metrics_manager, list(config.classification.custom.keys())
-        )
+        self.embeddings_metrics = DataProcessorMetrics(self.metrics_manager)
         self.ptz_metrics: dict[str, PTZMetrics] = {}
         self.processes: dict[str, int] = {}
         self.embeddings: EmbeddingsContext | None = None
@@ -199,8 +199,32 @@ class FrigateApp:
             except PermissionError:
                 logger.error("Unable to write to /config to save DB state")
 
+        def exit_if_unwritable(paths: tuple[str, ...]) -> None:
+            unwritable = find_unwritable_database_path(paths)
+
+            if unwritable is None:
+                return
+
+            logger.error(
+                "Frigate is running as uid %s, gid %s and can't write to %s. Make "
+                "sure it exists and is owned by that user, see "
+                "https://docs.frigate.video/configuration/non_root#custom-database-location",
+                os.getuid(),
+                os.getgid(),
+                unwritable,
+            )
+            sys.exit(1)
+
+        db_path = self.config.database.path
+        backup_path = db_path.replace("frigate.db", "backup.db")
+        db_files = (db_path, f"{db_path}-wal", f"{db_path}-shm", backup_path)
+
+        # the ownership sweep covers /config and /media/frigate only, so a
+        # database kept elsewhere can still be owned by root after upgrading
+        exit_if_unwritable(db_files[:3])
+
         # Migrate DB schema
-        migrate_db = SqliteDatabase(self.config.database.path)
+        migrate_db = SqliteDatabase(db_path)
 
         # Run migrations
         del logging.getLogger("peewee_migrate").handlers[:]
@@ -208,10 +232,8 @@ class FrigateApp:
 
         if len(router.diff) > 0:
             logger.info("Making backup of DB before migrations...")
-            shutil.copyfile(
-                self.config.database.path,
-                self.config.database.path.replace("frigate.db", "backup.db"),
-            )
+            exit_if_unwritable((backup_path,))
+            shutil.copyfile(db_path, backup_path)
 
         router.run()
 
@@ -237,12 +259,7 @@ class FrigateApp:
 
         # a root frigate service creates these as root; wal and shm recreated
         # later in the run are realigned by the per-boot /config sweep
-        for db_file in (
-            self.config.database.path,
-            f"{self.config.database.path}-wal",
-            f"{self.config.database.path}-shm",
-            self.config.database.path.replace("frigate.db", "backup.db"),
-        ):
+        for db_file in db_files:
             if os.path.exists(db_file):
                 chown_to_runtime(db_file)
 
@@ -402,14 +419,7 @@ class FrigateApp:
             model = self.config.model_for_camera(name)
             model_cameras[model.scene].append(name)
 
-            try:
-                shm_in = UntrackedSharedMemory(
-                    name=name,
-                    create=True,
-                    size=detection_frame_size(model),
-                )
-            except FileExistsError:
-                shm_in = UntrackedSharedMemory(name=name)
+            shm_in = create_detection_input_shm(name, self.config.models)
 
             try:
                 shm_out = UntrackedSharedMemory(
@@ -528,6 +538,15 @@ class FrigateApp:
         )
         self.stats_emitter.start()
 
+    def start_analytics_reporter(self) -> None:
+        self.analytics_reporter = AnalyticsReporter(
+            self.config_holder,
+            self.stats_emitter,
+            self.notice_registry,
+            self.stop_event,
+        )
+        self.analytics_reporter.start()
+
     def start_household_monitor(self) -> None:
         self.household_monitor = HouseholdMonitor(
             self.config,
@@ -596,7 +615,12 @@ class FrigateApp:
 
     def init_auth(self) -> None:
         if self.config.auth.enabled:
-            if User.select().count() == 0:
+            if (
+                User.select().count() == 0
+                or User.select()
+                .where((User.username == "admin") & (User.password_hash == ""))
+                .exists()
+            ):
                 password = secrets.token_hex(16)
                 password_hash = hash_password(
                     password, iterations=self.config.auth.hash_iterations
@@ -608,6 +632,9 @@ class FrigateApp:
                         User.password_hash: password_hash,
                         User.notification_tokens: [],
                     }
+                ).on_conflict(
+                    conflict_target=[User.username],
+                    update={User.password_hash: password_hash},
                 ).execute()
 
                 self.config.auth.admin_first_time_login = True
@@ -629,6 +656,7 @@ class FrigateApp:
                     username="admin",
                     role="admin",
                     password_hash=password_hash,
+                    password_changed_at=datetime.datetime.now(),
                     notification_tokens=[],
                 ).execute()
 
@@ -638,6 +666,19 @@ class FrigateApp:
                 logger.info(f"***    Password: {password}   ***")
                 logger.info("********************************************************")
                 logger.info("********************************************************")
+        else:
+            # Notification registrations store tokens on the admin row. Its
+            # empty password hash marks it for a generated password if auth
+            # is enabled later.
+            if User.select().count() == 0:
+                User.insert(
+                    {
+                        User.username: "admin",
+                        User.role: "admin",
+                        User.password_hash: "",
+                        User.notification_tokens: [],
+                    }
+                ).execute()
 
     def start(self) -> None:
         logger.info(f"Starting Frigate ({VERSION})")
@@ -690,6 +731,7 @@ class FrigateApp:
         self.start_audio_processor()
         self.start_storage_maintainer()
         self.start_stats_emitter()
+        self.start_analytics_reporter()
         self.start_timeline_processor()
         self.start_event_processor()
         self.start_event_cleanup()
@@ -725,6 +767,8 @@ class FrigateApp:
                 host="127.0.0.1",
                 port=5001,
                 log_level="error",
+                # outlive nginx's 60s upstream keepalive so nginx closes idle connections first
+                timeout_keep_alive=75,
             )
         finally:
             self.stop()
@@ -790,6 +834,8 @@ class FrigateApp:
         self.event_cleanup.join()
         self.record_cleanup.join()
         self.stats_emitter.join()
+        # a send in flight can hold the thread for the whole request timeout
+        self.analytics_reporter.join(timeout=5)
         self.frigate_watchdog.join()
         self.camera_maintainer.join()
         self.db.stop()

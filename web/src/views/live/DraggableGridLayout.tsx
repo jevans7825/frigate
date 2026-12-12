@@ -18,7 +18,11 @@ import {
   LayoutItem,
   ResponsiveGridLayout as Responsive,
 } from "react-grid-layout";
-import { aspectRatio, getCompactor } from "react-grid-layout/core";
+import {
+  aspectRatio,
+  getCompactor,
+  verticalCompactor,
+} from "react-grid-layout/core";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import {
@@ -33,6 +37,7 @@ import { ASPECT_WIDE_LAYOUT } from "@/types/record";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isEqual } from "lodash";
 import useSWR from "swr";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 import { isDesktop, isMobile, isMobileOnly } from "react-device-detect";
 import BirdseyeLivePlayer from "@/components/player/BirdseyeLivePlayer";
 import LivePlayer from "@/components/player/LivePlayer";
@@ -133,6 +138,7 @@ export default function DraggableGridLayout({
 }: DraggableGridLayoutProps) {
   const { t } = useTranslation(["views/live"]);
   const { data: config } = useSWR<FrigateConfig>("config");
+  const isAdmin = useIsAdmin();
   const birdseyeConfig = useMemo(() => config?.birdseye, [config]);
 
   const aspectRatios = useMemo(() => {
@@ -309,10 +315,17 @@ export default function DraggableGridLayout({
     [layoutAspects],
   );
 
+  const cameraNames = useMemo(
+    () =>
+      includeBirdseye && birdseyeConfig?.enabled
+        ? ["birdseye", ...cameras.map((camera) => camera?.name || "")]
+        : cameras.map((camera) => camera?.name || ""),
+    [cameras, includeBirdseye, birdseyeConfig],
+  );
+
   // Rescale a pre-masonry layout onto the current grid. Both axes scale by a
-  // constant, so tiles the user resized keep their size and their arrangement
-  // stays intact. Only meaningful in bucketed mode, where a tile still has the
-  // shape those coordinates assumed.
+  // constant, so tiles the user resized keep their size. Only meaningful in
+  // bucketed mode, where a tile still has the shape those coordinates assumed.
   const convertLegacyLayout = useCallback(
     (stored: unknown): Layout | undefined => {
       if (naturalAspectLayout || !Array.isArray(stored) || !stored.length) {
@@ -347,9 +360,17 @@ export default function DraggableGridLayout({
         });
       }
 
-      return converted;
+      // 0.18 stored new tiles at y 0 and compacted the grid at render, in
+      // render order. Compacting the same way reproduces what 0.18 showed.
+
+      return verticalCompactor.compact(
+        converted
+          .filter((item) => cameraNames.includes(item.i))
+          .sort((a, b) => cameraNames.indexOf(a.i) - cameraNames.indexOf(b.i)),
+        GRID_COLS,
+      );
     },
-    [naturalAspectLayout],
+    [naturalAspectLayout, cameraNames],
   );
 
   const generateLayout = useCallback(
@@ -357,11 +378,6 @@ export default function DraggableGridLayout({
       if (!isGridLayoutLoaded) {
         return;
       }
-
-      const cameraNames =
-        includeBirdseye && birdseyeConfig?.enabled
-          ? ["birdseye", ...cameras.map((camera) => camera?.name || "")]
-          : cameras.map((camera) => camera?.name || "");
 
       const existing: LayoutItem[] = baseLayout
         ? baseLayout.filter((layout) => cameraNames.includes(layout.i))
@@ -424,7 +440,7 @@ export default function DraggableGridLayout({
 
       return result;
     },
-    [cameras, isGridLayoutLoaded, includeBirdseye, birdseyeConfig, dimsFor],
+    [cameraNames, isGridLayoutLoaded, dimsFor],
   );
 
   useEffect(() => {
@@ -573,25 +589,19 @@ export default function DraggableGridLayout({
   };
 
   useEffect(() => {
-    if (!allGroupsStreamingSettings) {
-      return;
-    }
-
     const initialAudioStates: AudioState = {};
     const initialVolumeStates: VolumeState = {};
 
-    Object.entries(allGroupsStreamingSettings).forEach(([_, groupSettings]) => {
-      if (groupSettings) {
-        Object.entries(groupSettings).forEach(([camera, cameraSettings]) => {
-          initialAudioStates[camera] = cameraSettings.playAudio ?? false;
-          initialVolumeStates[camera] = cameraSettings.volume ?? 1;
-        });
-      }
-    });
+    Object.entries(currentGroupStreamingSettings ?? {}).forEach(
+      ([camera, cameraSettings]) => {
+        initialAudioStates[camera] = cameraSettings.playAudio ?? false;
+        initialVolumeStates[camera] = cameraSettings.volume ?? 1;
+      },
+    );
 
     setAudioStates(initialAudioStates);
     setVolumeStates(initialVolumeStates);
-  }, [allGroupsStreamingSettings]);
+  }, [currentGroupStreamingSettings, cameraGroup]);
 
   const toggleAudio = (cameraName: string) => {
     setAudioStates((prev) => ({
@@ -798,7 +808,7 @@ export default function DraggableGridLayout({
                   toggleAudio={() => toggleAudio(camera.name)}
                   statsState={statsStates[camera.name]}
                   toggleStats={() => toggleStats(camera.name)}
-                  volumeState={volumeStates[camera.name]}
+                  volumeState={volumeStates[camera.name] ?? 1}
                   setVolumeState={(value) =>
                     setVolumeStates((prev) => ({
                       ...prev,
@@ -843,7 +853,7 @@ export default function DraggableGridLayout({
                     onError={(e) => handleError(camera.name, e)}
                     onResetLiveMode={() => resetPreferredLiveMode(camera.name)}
                     playAudio={audioStates[camera.name]}
-                    volume={volumeStates[camera.name]}
+                    volume={volumeStates[camera.name] ?? 1}
                     onLiveAspectChange={liveAspectHandlers[camera.name]}
                   />
                 </GridLiveContextMenu>
@@ -884,7 +894,7 @@ export default function DraggableGridLayout({
               </Tooltip>
               {!isEditMode && (
                 <>
-                  {!fullscreen && (
+                  {!fullscreen && isAdmin && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <div

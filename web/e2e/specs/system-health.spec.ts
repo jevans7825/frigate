@@ -14,6 +14,17 @@ const NOW = Math.floor(Date.now() / 1000);
 // the fixture detector runs at 75.5 ms, above the live warning threshold
 const QUIET_STATS = { detectors: { cpu: { inference_speed: 10 } } };
 
+// the fixture has no go2rtc streams, which gives every camera a live view hint
+const RESTREAMED = {
+  go2rtc: {
+    streams: {
+      front_door: ["rtsp://x"],
+      backyard: ["rtsp://x"],
+      garage: ["rtsp://x"],
+    },
+  },
+};
+
 const ERROR_NOTICE = {
   id: "model_download_failed:yolo/model.onnx",
   kind: "model_download_failed",
@@ -46,11 +57,20 @@ const EVENT_NOTICE = {
   muted_at: null,
 };
 
+// nginx would merge the slashes if this id went in the URL path
+const ZMQ_NOTICE = {
+  ...EVENT_NOTICE,
+  id: "detector_stuck:zmq:tcp://host:5555",
+  scope: "zmq:tcp://host:5555",
+  params: { detector: "zmq:tcp://host:5555" },
+};
+
 test.describe("System — Health tab @medium", () => {
   test("Health is the default tab and lists notices by severity", async ({
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
+      config: RESTREAMED,
       stats: QUIET_STATS,
       notices: [ERROR_NOTICE, EVENT_NOTICE],
     });
@@ -83,18 +103,20 @@ test.describe("System — Health tab @medium", () => {
 
   for (const action of ["acknowledge", "mute"] as const) {
     test(`${action} posts and removes the row`, async ({ frigateApp }) => {
+      const path = `/api/notices/${action}`;
       await frigateApp.installDefaults({
+        config: RESTREAMED,
         stats: QUIET_STATS,
-        notices: [EVENT_NOTICE],
+        notices: [ZMQ_NOTICE],
       });
 
       // the list shrinks after the POST so the refetch shows the row gone
       let hidden = false;
       await frigateApp.page.route("**/api/notices", (route) =>
-        route.fulfill({ json: hidden ? [] : [EVENT_NOTICE] }),
+        route.fulfill({ json: hidden ? [] : [ZMQ_NOTICE] }),
       );
       await frigateApp.page.route(
-        `**/api/notices/detector_stuck/${action}`,
+        (url) => url.pathname.endsWith(path),
         (route) => {
           hidden = true;
           return route.fulfill({ json: { success: true } });
@@ -104,11 +126,12 @@ test.describe("System — Health tab @medium", () => {
       await frigateApp.goto("/system#health");
       const request = frigateApp.page.waitForRequest(
         (req) =>
-          req.url().includes(`/api/notices/detector_stuck/${action}`) &&
-          req.method() === "POST",
+          new URL(req.url()).pathname.endsWith(path) &&
+          req.method() === "POST" &&
+          req.postDataJSON()?.id === ZMQ_NOTICE.id,
       );
       await frigateApp.page
-        .getByTestId("health-problem-notice:detector_stuck")
+        .getByTestId(`health-problem-notice:${ZMQ_NOTICE.id}`)
         .getByRole("button", {
           name: action === "mute" ? "Mute" : "Acknowledge",
           exact: true,
@@ -126,7 +149,10 @@ test.describe("System — Health tab @medium", () => {
   }
 
   test("empty state with no notices", async ({ frigateApp }) => {
-    await frigateApp.installDefaults({ stats: QUIET_STATS });
+    await frigateApp.installDefaults({
+      config: RESTREAMED,
+      stats: QUIET_STATS,
+    });
     await frigateApp.goto("/system#health");
 
     await expect(
@@ -248,8 +274,9 @@ test.describe("System — Health tab @medium", () => {
         url.searchParams.get("include_hidden") === "true",
       (route) => route.fulfill({ json: [MUTED_NOTICE] }),
     );
+    const path = "/api/notices/unhide";
     await frigateApp.page.route(
-      "**/api/notices/model_download_failed:yolo/model.onnx/hidden",
+      (url) => url.pathname.endsWith(path),
       (route) => route.fulfill({ json: { success: true } }),
     );
     await frigateApp.goto("/system#health");
@@ -260,11 +287,9 @@ test.describe("System — Health tab @medium", () => {
 
     const request = frigateApp.page.waitForRequest(
       (req) =>
-        req
-          .url()
-          .endsWith(
-            "/api/notices/model_download_failed:yolo/model.onnx/hidden",
-          ) && req.method() === "DELETE",
+        new URL(req.url()).pathname.endsWith(path) &&
+        req.method() === "POST" &&
+        req.postDataJSON()?.id === MUTED_NOTICE.id,
     );
     await frigateApp.page
       .getByTestId(
@@ -329,6 +354,7 @@ test.describe("System — Health tab @medium", () => {
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
+      config: RESTREAMED,
       stats: QUIET_STATS,
       notices: [ERROR_NOTICE, EVENT_NOTICE],
     });
@@ -765,6 +791,7 @@ test.describe("System — Health notices sources @medium", () => {
   test("status bar problems stay out of the list", async ({ frigateApp }) => {
     test.skip(frigateApp.isMobile, "Status bar is desktop-only");
     await frigateApp.installDefaults({
+      config: RESTREAMED,
       stats: {
         service: { retention_unmet: true },
         cameras: { front_door: { camera_fps: 0 } },
@@ -827,6 +854,28 @@ test.describe("System — Health notices sources @medium", () => {
     await expect(
       frigateApp.page.getByText("No streams have the record role defined"),
     ).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("a camera without a go2rtc stream gets a live view hint", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.installDefaults({
+      config: { go2rtc: { streams: { front_door: ["rtsp://x"] } } },
+      stats: QUIET_STATS,
+    });
+    await frigateApp.goto("/system#health");
+
+    const row = frigateApp.page.getByTestId(
+      "health-problem-config:live:no-go2rtc-stream:camera.backyard",
+    );
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(row).toHaveAttribute("data-severity", "info");
+    await expect(row).toContainText("lower frame rate and no audio");
+    await expect(
+      frigateApp.page.getByTestId(
+        "health-problem-config:live:no-go2rtc-stream:camera.front_door",
+      ),
+    ).toHaveCount(0);
   });
 
   test("a global config problem is not repeated per camera", async ({
@@ -893,7 +942,10 @@ test.describe("System — Health notices sources @medium", () => {
   test("empty state when stats, config, and registry are clean", async ({
     frigateApp,
   }) => {
-    await frigateApp.installDefaults({ stats: QUIET_STATS });
+    await frigateApp.installDefaults({
+      config: RESTREAMED,
+      stats: QUIET_STATS,
+    });
     await frigateApp.goto("/system#health");
 
     await expect(
@@ -1024,6 +1076,76 @@ test.describe("System — Health notices sources @medium", () => {
     ).toHaveCount(0);
   });
 
+  test("a camera on the fallback detect resolution is flagged", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.installDefaults({
+      config: { cameras: { garage: { detect_resolution_source: "default" } } },
+      stats: QUIET_STATS,
+    });
+    await frigateApp.goto("/system#health");
+
+    const row = frigateApp.page.getByTestId(
+      "health-problem-config:detect:detect-resolution-not-probed:camera.garage",
+    );
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(row).toHaveAttribute("data-severity", "warning");
+    await expect(
+      frigateApp.page.getByTestId(
+        "health-problem-config:detect:detect-resolution-not-probed:camera.front_door",
+      ),
+    ).toHaveCount(0);
+  });
+
+  test("an unprobeable resolution is only flagged when Frigate must probe it", async ({
+    frigateApp,
+  }) => {
+    const noSize = [
+      {
+        return_code: 0,
+        stderr: "",
+        stdout: {
+          streams: [
+            { codec_type: "video", codec_name: "h264" },
+            { codec_type: "audio", codec_name: "aac" },
+          ],
+        },
+      },
+    ];
+    await frigateApp.installDefaults({
+      config: {
+        cameras: {
+          backyard: { detect_resolution_source: "probed" },
+          front_door: { detect_resolution_source: "default" },
+        },
+      },
+      ffprobe: { backyard: noSize, front_door: noSize, garage: noSize },
+      stats: QUIET_STATS,
+    });
+    await frigateApp.goto("/system#health");
+
+    await frigateApp.page
+      .getByRole("button", { name: "Run stream checks" })
+      .click();
+
+    await expect(
+      frigateApp.page.getByTestId(
+        "health-problem-stream:backyard:0:resolution-unknown",
+      ),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      frigateApp.page.getByTestId(
+        "health-problem-stream:garage:0:resolution-unknown",
+      ),
+    ).toHaveCount(0);
+    // the startup probe's own row already covers this camera
+    await expect(
+      frigateApp.page.getByTestId(
+        "health-problem-stream:front_door:0:resolution-unknown",
+      ),
+    ).toHaveCount(0);
+  });
+
   test("wizard-only Reolink advice stays off the tab", async ({
     frigateApp,
   }) => {
@@ -1130,6 +1252,7 @@ test.describe("System — Health notices sources @medium", () => {
   }) => {
     test.skip(frigateApp.isMobile, "Status bar is desktop-only");
     await frigateApp.installDefaults({
+      config: RESTREAMED,
       stats: QUIET_STATS,
       notices: [EVENT_NOTICE],
     });
@@ -1237,10 +1360,14 @@ test.describe("System — Health notices sources @medium", () => {
 
     // the list gains the mute after the POST so the refetch hides the row
     let muted = false;
-    await frigateApp.page.route(`**/api/notices/${id}/mute`, (route) => {
-      muted = true;
-      return route.fulfill({ json: { success: true } });
-    });
+    const path = "/api/notices/mute";
+    await frigateApp.page.route(
+      (url) => url.pathname.endsWith(path),
+      (route) => {
+        muted = true;
+        return route.fulfill({ json: { success: true } });
+      },
+    );
     await frigateApp.page.route("**/api/notices/muted_checks", (route) =>
       route.fulfill({ json: muted ? [{ id, muted_at: NOW }] : [] }),
     );
@@ -1253,8 +1380,9 @@ test.describe("System — Health notices sources @medium", () => {
     );
     const request = frigateApp.page.waitForRequest(
       (req) =>
-        req.url().includes(`/api/notices/${id}/mute`) &&
-        req.method() === "POST",
+        new URL(req.url()).pathname.endsWith(path) &&
+        req.method() === "POST" &&
+        req.postDataJSON()?.id === id,
     );
     await row.getByRole("button", { name: "Mute", exact: true }).click();
     await request;

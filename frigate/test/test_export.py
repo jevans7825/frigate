@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from frigate.api.export import _unique_archive_name
+from frigate.api.export import _archive_entry, _unique_archive_name
 from frigate.const import MAX_PLAYLIST_SECONDS
 from frigate.models import Export
 from frigate.record.export import (
@@ -143,6 +143,37 @@ class TestValidateFfmpegArgs(unittest.TestCase):
         self.assertRejected("-metadata comment=x")
 
 
+class TestCustomArgsTokenization(unittest.TestCase):
+    """The built command must contain exactly the tokens the validator checked."""
+
+    def test_irregular_whitespace_does_not_shift_tokens(self) -> None:
+        output_args = "-c:v  libx264\t-crf 23\n -r 25 "
+        self.assertTrue(validate_ffmpeg_args(output_args)[0])
+
+        with patch("frigate.record.export.Path.mkdir"):
+            exporter = RecordingExporter(
+                MagicMock(),
+                "front_abc123",
+                "front",
+                None,
+                None,
+                1_000,
+                2_000,
+                PlaybackSourceEnum.recordings,
+                ffmpeg_input_args=" -an  ",
+                ffmpeg_output_args=output_args,
+            )
+        exporter.config.ffmpeg.ffmpeg_path = "ffmpeg"
+        exporter.staged_runs = ["/cache/stage_0.mp4"]
+
+        cmd, _ = exporter.get_record_export_command("/exports/out.mp4")
+
+        for token in cmd[: cmd.index("-metadata")]:
+            self.assertNotEqual(token, "")
+            self.assertEqual(token.split(), [token])
+        self.assertIn("-c:v libx264 -crf 23 -r 25", " ".join(cmd))
+
+
 class TestExportVideoPath(unittest.TestCase):
     """Tests for the file path an export takes once the user names it."""
 
@@ -217,6 +248,38 @@ class TestUniqueArchiveName(unittest.TestCase):
         self.assertEqual(_unique_archive_name(export, used), "Package thief_abc123.mp4")
         self.assertEqual(
             _unique_archive_name(export, used), "Package thief_abc123_1.mp4"
+        )
+
+
+class TestArchiveEntry(unittest.TestCase):
+    """Tests for the modified time stamped on case download zip entries."""
+
+    def build_export(self) -> Export:
+        return Export(
+            id="front_door_abc123",
+            camera="front_door",
+            name="front door",
+            date=1756000000.0,
+            video_path="/media/frigate/exports/front_door_abc123.mp4",
+            thumb_path="/media/frigate/exports/front_door_abc123.webp",
+            in_progress=False,
+        )
+
+    def test_uses_start_time_in_ui_timezone(self):
+        zinfo = _archive_entry(self.build_export(), "a.mp4", "America/New_York")
+        self.assertEqual(zinfo.date_time, (2025, 8, 23, 21, 46, 40))
+
+    def test_clamps_dates_before_1980(self):
+        export = self.build_export()
+        export.date = 100
+        zinfo = _archive_entry(export, "a.mp4", "UTC")
+        self.assertEqual(zinfo.date_time, (1980, 1, 1, 0, 0, 0))
+
+    def test_invalid_timezone_falls_back_to_local_time(self):
+        zinfo = _archive_entry(self.build_export(), "a.mp4", "Not/A_Real_Zone")
+        self.assertEqual(
+            zinfo.date_time,
+            _archive_entry(self.build_export(), "a.mp4", None).date_time,
         )
 
 
@@ -585,9 +648,13 @@ class TestExportTimelineAlignment(unittest.TestCase):
         ):
             windows = exporter._staged_chapter_windows()
 
-        path = exporter._build_recording_segment_chapter_metadata_file(windows)
-        self.addCleanup(os.remove, path)
-        content = Path(path).read_text()
+        # the real cache dir only exists once the container has started
+        with tempfile.TemporaryDirectory() as tmpdir:
+            chapter_path = os.path.join(tmpdir, "chapters.txt")
+            exporter._chapter_metadata_path = lambda: chapter_path  # type: ignore[method-assign]
+            path = exporter._build_recording_segment_chapter_metadata_file(windows)
+            self.assertEqual(path, chapter_path)
+            content = Path(chapter_path).read_text()
 
         self.assertIn("START=0\nEND=21500", content)
         self.assertIn("START=21500\nEND=43000", content)
@@ -652,6 +719,17 @@ class TestStagedFileCleanup(unittest.TestCase):
                 self.assertFalse(exporter._stage_stream_runs(runs, {"h264"}, False))
 
             self.assertEqual(os.listdir(tmpdir), [])
+
+    def test_unwritable_staging_directory_fails_the_run(self) -> None:
+        """A raise here would skip the failed-export cleanup."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            exporter = self._exporter(tmpdir)
+            runs = [StreamRun("main", 1_000, 1_020, "/m1.mp4")]
+
+            with patch(
+                "frigate.record.export.os.makedirs", side_effect=OSError("no space")
+            ):
+                self.assertFalse(exporter._stage_stream_runs(runs, {"h264"}, False))
 
 
 class TestStagingFailure(unittest.TestCase):
