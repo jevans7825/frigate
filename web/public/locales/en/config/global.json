@@ -1764,6 +1764,38 @@
       }
     }
   },
+  "widgets": {
+    "label": "Phone widgets",
+    "description": "Home Assistant entities over MQTT for phone widgets and watch tiles.",
+    "enabled": {
+      "label": "Enable widget entities",
+      "description": "Announce Home Assistant entities over MQTT for phone widgets and watch tiles. Needs MQTT."
+    },
+    "discovery_prefix": {
+      "label": "Discovery prefix",
+      "description": "Home Assistant MQTT discovery prefix. Only change it if Home Assistant uses a different one."
+    },
+    "device_name": {
+      "label": "Device name",
+      "description": "Name of the Home Assistant device that holds the widget entities."
+    },
+    "frigate_url": {
+      "label": "Frigate URL",
+      "description": "Address of the Frigate UI as the phone sees it, for example http://192.168.1.70:5000. Widgets link here when tapped."
+    },
+    "update_interval": {
+      "label": "Update interval",
+      "description": "Seconds between state updates. A state is only sent when it changes."
+    },
+    "latest_alert": {
+      "label": "Latest alert",
+      "description": "Publish the newest review alert as a sensor and a camera image for picture widgets."
+    },
+    "zone_occupancy": {
+      "label": "Zone occupancy",
+      "description": "Publish a count sensor for each zone that smart detection counts."
+    }
+  },
   "camera_groups": {
     "label": "Camera groups",
     "description": "Configuration for named camera groups used to organize cameras in the UI.",
