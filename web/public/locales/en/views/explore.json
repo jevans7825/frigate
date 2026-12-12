@@ -173,7 +173,16 @@
     "title": {
       "label": "Title"
     },
-    "scoreInfo": "Score Information"
+    "scoreInfo": "Score Information",
+    "notes": {
+      "label": "Notes",
+      "placeholder": "Add your own notes, such as who this was or what happened",
+      "tags": "Tags",
+      "addTag": "Add tag",
+      "removeTag": "Remove tag {{tag}}",
+      "saved": "Notes saved",
+      "saveFailed": "Failed to save notes"
+    }
   },
   "itemMenu": {
     "downloadVideo": {

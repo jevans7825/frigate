@@ -10,6 +10,7 @@ class Tags(Enum):
     events = "Events"
     export = "Export"
     hardware = "Hardware"
+    household = "Household"
     classification = "Classification"
     logs = "Logs"
     media = "Media"

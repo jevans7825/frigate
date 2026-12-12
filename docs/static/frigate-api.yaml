@@ -4442,6 +4442,232 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /household/status:
+    get:
+      tags:
+        - Household
+      summary: Household helper status
+      description: |-
+        **Access:** Admin role required.
+
+        Offline cameras, tamper signs, mail, and bin night state.
+      operationId: household_status_household_status_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /household/mail/collected:
+    post:
+      tags:
+        - Household
+      summary: Mark the mail as collected
+      operationId: mail_collected_household_mail_collected_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /household/bins/out:
+    post:
+      tags:
+        - Household
+      summary: Mark tonight's bins as out
+      description: |-
+        **Access:** Admin role required.
+
+        Stop tonight's bin reminders.
+      operationId: bins_out_household_bins_out_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /household/tamper/{camera}/reset:
+    post:
+      tags:
+        - Household
+      summary: Forget a camera's tamper reference view
+      description: |-
+        **Access:** Admin role required.
+
+        Clear tamper alerts and capture a new reference, for example after
+        moving a camera on purpose.
+      operationId: reset_tamper_household_tamper__camera__reset_post
+      parameters:
+        - name: camera
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /events/notes:
+    get:
+      tags:
+        - Events
+      summary: List tracked objects with notes or tags
+      description: |-
+        **Access:** Any authenticated user.
+
+        List tracked objects that have notes or tags, newest first.
+
+        Args:
+            tag: Only objects with this tag
+            search: Only objects whose notes contain this text
+            limit: Most results to return
+      operationId: list_event_notes_events_notes_get
+      parameters:
+        - name: tag
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Tag
+        - name: search
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Search
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /events/notes/tags:
+    get:
+      tags:
+        - Events
+      summary: List tags in use
+      description: |-
+        **Access:** Any authenticated user.
+
+        List every tag in use on visible cameras, with how often it is used.
+      operationId: list_event_tags_events_notes_tags_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /events/{event_id}/notes:
+    get:
+      tags:
+        - Events
+      summary: Get a tracked object's notes and tags
+      operationId: get_event_notes_events__event_id__notes_get
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+      description: '**Access:** Authenticated user with access to the referenced camera.'
+    put:
+      tags:
+        - Events
+      summary: Set a tracked object's notes and tags
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Set notes and tags. Clearing both removes the record.
+      operationId: set_event_notes_events__event_id__notes_put
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Event Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventNoteBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
   /events:
     get:
       tags:
@@ -8336,6 +8562,26 @@ components:
         - deleted_events
         - not_found_events
       title: EventMultiDeleteResponse
+    EventNoteBody:
+      properties:
+        notes:
+          anyOf:
+            - type: string
+              maxLength: 5000
+            - type: 'null'
+          title: Notes
+          description: Free text notes. Omit to keep the current notes.
+        tags:
+          anyOf:
+            - items:
+                type: string
+              type: array
+            - type: 'null'
+          title: Tags
+          description: Tags for the tracked object. Omit to keep the current 
+            tags.
+      type: object
+      title: EventNoteBody
     EventResponse:
       properties:
         id:
