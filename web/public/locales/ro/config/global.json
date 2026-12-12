@@ -180,7 +180,7 @@
         },
         "scene": {
             "label": "Scenă de detecție",
-            "description": "Mediul la care se uită această cameră, utilizat pentru a alege care dintre modelele configurate rulează pe ea. Camerele lăsate pe 'all' rulează modelul configurat cu scena 'all'."
+            "description": "Mediul observat de această cameră, utilizat pentru a alege care dintre modelele configurate rulează pe aceasta. Camerele lăsate pe „implicit” rulează modelul configurat cu scena „implicit”."
         }
     },
     "face_recognition": {
@@ -313,7 +313,31 @@
             "label": "Calitate live",
             "description": "Calitatea encodării pentru stream-ul jsmpeg (1 maxim, 31 minim)."
         },
-        "description": "Setări pentru a controla rezoluția și calitatea stream live jsmpeg. Acest lucru nu afectează camerele retransmise care folosesc go2rtc pentru vizualizare live."
+        "description": "Setări pentru a controla rezoluția și calitatea stream live jsmpeg. Acest lucru nu afectează camerele retransmise care folosesc go2rtc pentru vizualizare live.",
+        "transcode": {
+            "label": "Stream-uri transcodate",
+            "description": "Stream-uri live de calitate mai scăzută, transcodate la cerere de go2rtc.",
+            "enabled": {
+                "label": "Activează stream-urile transcodate",
+                "description": "Adaugă stream-uri live de calitate mai scăzută pe care go2rtc le transcodează în timp real în timp ce cineva se uită."
+            },
+            "source": {
+                "label": "Stream sursă",
+                "description": "Stream go2rtc de transcodat. Implicit este primul stream live."
+            },
+            "qualities": {
+                "label": "Calități",
+                "description": "Se adaugă câte un stream transcodat pentru fiecare calitate.",
+                "height": {
+                    "label": "Înălțime",
+                    "description": "Înălțimea de ieșire în pixeli; lățimea respectă raportul de aspect al sursei."
+                },
+                "bitrate": {
+                    "label": "Bitrate",
+                    "description": "Bitrate video țintă și maxim în kbps."
+                }
+            }
+        }
     },
     "lpr": {
         "label": "Recunoaștere numere înmatriculare",
@@ -1026,7 +1050,11 @@
             "label": "Stare originală notificări",
             "description": "Indică dacă notificările au fost activate în configurația statică originală."
         },
-        "description": "Setări pentru a activa și controla notificările pentru toate camerele; pot fi suprascrise per cameră."
+        "description": "Setări pentru a activa și controla notificările pentru toate camerele; pot fi suprascrise per cameră.",
+        "ttl": {
+            "label": "TTL notificare",
+            "description": "Cum gestionează serviciul push o notificare trimisă în timp ce o alertă este activă dacă dispozitivul tău nu poate fi contactat. Imediat o livrează pe loc sau o abandonează. Fiabil continuă să reîncerce timp de până la 30 de secunde. Notificarea trimisă când o alertă se încheie este întotdeauna păstrată timp de până la o oră."
+        }
     },
     "onvif": {
         "label": "ONVIF",
@@ -1145,7 +1173,7 @@
         },
         "cookie_secure": {
             "label": "Flag de cookie securizat",
-            "description": "Setează flag-ul secure pe cookie-ul de autentificare; ar trebui să fie true când se folosește TLS."
+            "description": "Setează întotdeauna flag-ul secure pe cookie-ul de autentificare. Frigate îl setează automat când servește TLS; activează această opțiune când un reverse proxy termină conexiunea TLS în fața Frigate. Un proxy care se conectează la portul TLS trebuie să servească Frigate către browsere prin HTTPS."
         },
         "session_length": {
             "label": "Durata sesiunii",
@@ -1278,6 +1306,10 @@
         "version_check": {
             "label": "Verificare versiune",
             "description": "Activează o verificare externă pentru a detecta dacă este disponibilă o versiune Frigate mai nouă."
+        },
+        "analytics": {
+            "label": "Partajează date analitice anonime",
+            "description": "Trimite un raport anonim de utilizare pe zi pentru a ajuta dezvoltatorii Frigate să decidă ce să susțină. Nu se trimite nimic până când aceasta nu este activată."
         }
     },
     "tls": {
@@ -1478,10 +1510,10 @@
     },
     "models": {
         "label": "Modele de detecție",
-        "description": "Modelele de detecție a obiectelor și hardware-ul pe care rulează fiecare. Camerele aleg un model potrivind detect.scene cu scena unui model.",
+        "description": "Modelele de detecție a obiectelor și hardware-ul pe care rulează fiecare. Camerele aleg un model prin potrivirea parametrului lor detect.scene cu scena unui model, recurgând la modelul „default” ca variantă de rezervă.",
         "scene": {
             "label": "Scenă model",
-            "description": "Mediul camerei pentru care este utilizat acest model. Camerele selectează un model setând detect.scene la o valoare potrivită, iar 'all' este utilizat de orice cameră care nu setează una."
+            "description": "Un nume pentru mediul camerei pentru care este utilizat acest model, cum ar fi 'termal'. Camerele selectează un model prin setarea valorii detect.scene la o valoare corespunzătoare, iar modelul 'implicit' este folosit de orice cameră care nu are o setare definită."
         },
         "devices": {
             "label": "Hardware de detecție",

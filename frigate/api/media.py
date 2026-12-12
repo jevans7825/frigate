@@ -14,10 +14,10 @@ from enum import Enum
 from pathlib import Path as FilePath
 from typing import IO, Any
 from urllib.parse import unquote
+from zoneinfo import ZoneInfo
 
 import cv2
 import numpy as np
-import pytz
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pathvalidate import sanitize_filename
@@ -36,6 +36,7 @@ from frigate.api.defs.query.media_query_parameters import (
     MediaMjpegFeedQueryParams,
 )
 from frigate.api.defs.tags import Tags
+from frigate.api.plus_util import plus_rate_limited_response
 from frigate.camera.state import CameraState
 from frigate.config import FrigateConfig
 from frigate.config.camera.snapshots import SnapshotsConfig
@@ -47,7 +48,11 @@ from frigate.const import (
     STREAM_TYPE_SUB,
 )
 from frigate.models import Event, Previews, Recordings, Regions, ReviewSegment
-from frigate.output.preview import get_most_recent_preview_frame
+from frigate.output.preview import (
+    get_most_recent_preview_frame,
+    is_camera_preview_frame,
+)
+from frigate.plus import PlusRateLimitError
 from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.ffmpeg import terminate_ffmpeg_stream
 from frigate.util.file import (
@@ -56,14 +61,21 @@ from frigate.util.file import (
     get_event_thumbnail_bytes,
     load_event_snapshot_image,
 )
-from frigate.util.image import get_image_from_recording, get_image_quality_params
+from frigate.util.image import (
+    get_image_from_recording,
+    get_image_quality_params,
+    read_image,
+)
 from frigate.util.object import create_empty_regions_grid
 from frigate.util.recording_coverage import (
     build_spans,
     null_audio_glitches,
     plan_clip,
+    recording_overlap,
     resolve_coverage,
+    sequence_needs_audio,
 )
+from frigate.util.time import get_normalized_tz_name
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +118,19 @@ def _resolve_cache_age(max_cache_age: int) -> int:
     return max_cache_age.default
 
 
-@router.get("/{camera_name}", dependencies=[Depends(require_camera_access)])
+@router.get(
+    "/{camera_name}",
+    dependencies=[Depends(require_camera_access)],
+    description=(
+        "An MJPEG stream of the camera's latest processed frame, intended for debugging only. "
+        "Every frame of every open stream is color converted, annotated, resized, and JPEG "
+        "encoded in Frigate's main process, which adds load to the system and can slow down "
+        "Frigate's processing. It is strictly not recommended to view this stream "
+        "continuously, such as on a dashboard. For live viewing, use a go2rtc restream "
+        "instead. The frame rate and resolution can be raised with the fps and height "
+        "parameters, for example ?fps=10&height=1080, at the cost of additional load."
+    ),
+)
 async def mjpeg_feed(
     request: Request,
     camera_name: str,
@@ -151,10 +175,13 @@ def imagestream(
         time.sleep(1 / fps)
         frame = detected_frames_processor.get_current_frame(camera_name, draw_options)
         if frame is None:
-            frame = np.zeros((height, int(height * 16 / 9), 3), np.uint8)
+            frame = np.zeros((360, 640, 3), np.uint8)
 
-        width = int(height * frame.shape[1] / frame.shape[0])
-        frame = cv2.resize(frame, dsize=(width, height), interpolation=cv2.INTER_LINEAR)
+        frame_height = min(height, frame.shape[0])
+        width = int(frame_height * frame.shape[1] / frame.shape[0])
+        frame = cv2.resize(
+            frame, dsize=(width, frame_height), interpolation=cv2.INTER_LINEAR
+        )
 
         ret, jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
         yield (
@@ -236,7 +263,7 @@ async def latest_frame(
 
             if preview_path:
                 logger.debug(f"Using most recent preview frame for {camera_name}")
-                frame = cv2.imread(preview_path, cv2.IMREAD_UNCHANGED)
+                frame = read_image(preview_path, cv2.IMREAD_UNCHANGED)
 
                 if frame is not None:
                     is_offline = True
@@ -263,7 +290,7 @@ async def latest_frame(
                 status_code=500,
             )
 
-        height = int(params.height or str(frame.shape[0]))
+        height = min(params.height or frame.shape[0], frame.shape[0])
         width = int(height * frame.shape[1] / frame.shape[0])
 
         if height < 1 or width < 1:
@@ -295,12 +322,17 @@ async def latest_frame(
         and request.app.frigate_config.birdseye.enabled
         and request.app.frigate_config.birdseye.restream
     ):
-        frame = cv2.cvtColor(
-            frame_processor.get_current_frame(camera_name),
-            cv2.COLOR_YUV2BGR_I420,
-        )
+        frame = frame_processor.get_current_frame(camera_name)
 
-        height = int(params.height or str(frame.shape[0]))
+        if frame is None:
+            return JSONResponse(
+                content={"success": False, "message": "Unable to get valid frame"},
+                status_code=500,
+            )
+
+        frame = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
+
+        height = min(params.height or frame.shape[0], frame.shape[0])
         width = int(height * frame.shape[1] / frame.shape[0])
 
         frame = cv2.resize(frame, dsize=(width, height), interpolation=cv2.INTER_AREA)
@@ -330,7 +362,7 @@ async def get_snapshot_from_recording(
     request: Request,
     camera_name: str,
     frame_time: float,
-    format: str = Path(enum=["png", "jpg"]),
+    format: str = Path(json_schema_extra={"enum": ["png", "jpg"]}),
     height: int = None,
 ):
     if camera_name not in request.app.frigate_config.cameras:
@@ -346,10 +378,7 @@ async def get_snapshot_from_recording(
                 Recordings.path,
                 Recordings.start_time,
             )
-            .where(
-                (frame_time >= Recordings.start_time)
-                & (frame_time <= Recordings.end_time)
-            )
+            .where(recording_overlap(frame_time, frame_time))
             .where(Recordings.camera == camera_name)
             .order_by(Recordings.stream_type.asc(), Recordings.start_time.desc())
             .limit(1)
@@ -365,10 +394,7 @@ async def get_snapshot_from_recording(
                     Recordings.path,
                     Recordings.start_time,
                 )
-                .where(
-                    (frame_time >= Recordings.start_time)
-                    & (frame_time <= Recordings.end_time)
-                )
+                .where(recording_overlap(frame_time, frame_time))
                 .where(Recordings.camera == camera_name)
                 .order_by(Recordings.stream_type.asc(), Recordings.start_time.desc())
                 .limit(1)
@@ -383,8 +409,13 @@ async def get_snapshot_from_recording(
         mime_type = "png" if format == "png" else "jpeg"
         config: FrigateConfig = request.app.frigate_config
 
-        image_data = get_image_from_recording(
-            config.ffmpeg, recording.path, time_in_segment, codec, height
+        image_data = await asyncio.to_thread(
+            get_image_from_recording,
+            config.ffmpeg,
+            recording.path,
+            time_in_segment,
+            codec,
+            height,
         )
 
         if not image_data:
@@ -409,7 +440,7 @@ async def get_snapshot_from_recording(
 
 
 @router.post(
-    "/{camera_name}/plus/{frame_time}", dependencies=[Depends(require_camera_access)]
+    "/{camera_name}/plus/{frame_time}", dependencies=[Depends(require_role(["admin"]))]
 )
 async def submit_recording_snapshot_to_plus(
     request: Request, camera_name: str, frame_time: str
@@ -426,9 +457,7 @@ async def submit_recording_snapshot_to_plus(
             Recordings.path,
             Recordings.start_time,
         )
-        .where(
-            (frame_time >= Recordings.start_time) & (frame_time <= Recordings.end_time)
-        )
+        .where(recording_overlap(frame_time, frame_time))
         .where(Recordings.camera == camera_name)
         .order_by(Recordings.stream_type.asc(), Recordings.start_time.desc())
         .limit(1)
@@ -438,8 +467,12 @@ async def submit_recording_snapshot_to_plus(
         config: FrigateConfig = request.app.frigate_config
         recording: Recordings = recording_query.get()
         time_in_segment = frame_time - recording.start_time
-        image_data = get_image_from_recording(
-            config.ffmpeg, recording.path, time_in_segment, "png"
+        image_data = await asyncio.to_thread(
+            get_image_from_recording,
+            config.ffmpeg,
+            recording.path,
+            time_in_segment,
+            "png",
         )
 
         if not image_data:
@@ -452,9 +485,12 @@ async def submit_recording_snapshot_to_plus(
             )
 
         nd = cv2.imdecode(np.frombuffer(image_data, dtype=np.int8), cv2.IMREAD_COLOR)
-        await asyncio.to_thread(
-            request.app.frigate_config.plus_api.upload_image, nd, camera_name
-        )
+        try:
+            await asyncio.to_thread(
+                request.app.frigate_config.plus_api.upload_image, nd, camera_name
+            )
+        except PlusRateLimitError as err:
+            return plus_rate_limited_response(err)
 
         return JSONResponse(
             content={
@@ -538,11 +574,7 @@ async def recording_clip(
                 Recordings.start_time,
                 Recordings.end_time,
             )
-            .where(
-                (Recordings.start_time.between(start_ts, end_ts))
-                | (Recordings.end_time.between(start_ts, end_ts))
-                | ((start_ts > Recordings.start_time) & (end_ts < Recordings.end_time))
-            )
+            .where(recording_overlap(start_ts, end_ts))
             .where(Recordings.camera == camera_name)
             .where(Recordings.stream_type == stream_type)
             .order_by(Recordings.start_time.asc())
@@ -620,14 +652,14 @@ async def recording_clip(
 
 
 def _build_vod_clip(
-    row: Any, start: float, end: float
+    row: Any, start: float, end: float, needs_audio: bool
 ) -> tuple[dict[str, Any], int] | None:
     """Build one nginx-vod clip dict + duration (ms) for a recording row trimmed to [start, end).
 
     Realization comes entirely from the shared plan_clip, so the coverage
     endpoint's realized timelines match this manifest by construction.
     """
-    plan = plan_clip(row, start, end)
+    plan = plan_clip(row, start, end, needs_audio)
 
     if plan.skipped:
         return None
@@ -686,6 +718,7 @@ async def _vod_response(
         null_audio_glitches(resolve_coverage(camera_name, start_ts, end_ts)),
         stream_preference,
     )
+    needs_audio = sequence_needs_audio(spans)
 
     durations: list[int] = []
     clips: list[dict[str, Any]] = []
@@ -703,7 +736,7 @@ async def _vod_response(
             row.end_time,
             row.duration,
         )
-        built = _build_vod_clip(row, span_start, span_end)
+        built = _build_vod_clip(row, span_start, span_end, needs_audio)
 
         if built is None:
             continue
@@ -837,7 +870,9 @@ async def vod_hour(
     parts = year_month.split("-")
     start_date = (
         datetime(int(parts[0]), int(parts[1]), day, hour, tzinfo=UTC)
-        - datetime.now(pytz.timezone(tz_name.replace(",", "/"))).utcoffset()
+        - datetime.now(
+            ZoneInfo(get_normalized_tz_name(tz_name.replace(",", "/")))
+        ).utcoffset()
     )
     end_date = start_date + timedelta(hours=1) - timedelta(milliseconds=1)
     start_ts = start_date.timestamp()
@@ -854,7 +889,7 @@ async def vod_hour(
 async def vod_event(
     request: Request,
     event_id: str,
-    padding: int = Query(0, description="Padding to apply to the vod."),
+    padding: int = Query(0, ge=0, description="Padding to apply to the vod."),
 ):
     try:
         event: Event = Event.get(Event.id == event_id)
@@ -1055,7 +1090,7 @@ async def event_thumbnail(
     max_cache_age: int = Query(
         2592000, description="Max cache age in seconds. Default 30 days in seconds."
     ),
-    format: str = Query(default="ios", enum=["ios", "android"]),
+    format: str = Query(default="ios", json_schema_extra={"enum": ["ios", "android"]}),
 ):
     thumbnail_bytes = None
     event_complete = False
@@ -1513,6 +1548,7 @@ async def preview_gif(
                     | ((start_ts > Previews.start_time) & (end_ts < Previews.end_time))
                 )
                 .where(Previews.camera == camera_name)
+                .order_by(Previews.start_time.asc())
                 .limit(1)
                 .get()
             )
@@ -1522,7 +1558,8 @@ async def preview_gif(
                 status_code=404,
             )
 
-        diff = start_ts - preview.start_time
+        clip_start = max(start_ts, preview.start_time)
+        diff = clip_start - preview.start_time
         minutes = int(diff / 60)
         seconds = int(diff % 60)
         config: FrigateConfig = request.app.frigate_config
@@ -1534,7 +1571,7 @@ async def preview_gif(
             "-ss",
             f"00:{minutes}:{seconds}",
             "-t",
-            f"{end_ts - start_ts}",
+            f"{end_ts - clip_start}",
             "-i",
             preview.path,
             "-r",
@@ -1581,7 +1618,7 @@ async def preview_gif(
         camera_files = [
             entry.name
             for entry in os.scandir(preview_dir)
-            if entry.name.startswith(file_start)
+            if is_camera_preview_frame(entry.name, camera_name)
         ]
         camera_files.sort()
 
@@ -1701,6 +1738,7 @@ async def preview_mp4(
                     | ((start_ts > Previews.start_time) & (end_ts < Previews.end_time))
                 )
                 .where(Previews.camera == camera_name)
+                .order_by(Previews.start_time.asc())
                 .limit(1)
                 .get()
             )
@@ -1713,7 +1751,8 @@ async def preview_mp4(
                 status_code=404,
             )
 
-        diff = start_ts - preview.start_time
+        clip_start = max(start_ts, preview.start_time)
+        diff = clip_start - preview.start_time
         minutes = int(diff / 60)
         seconds = int(diff % 60)
         config: FrigateConfig = request.app.frigate_config
@@ -1726,7 +1765,7 @@ async def preview_mp4(
             "-ss",
             f"00:{minutes}:{seconds}",
             "-t",
-            f"{end_ts - start_ts}",
+            f"{end_ts - clip_start}",
             "-i",
             preview.path,
             "-r",
@@ -1770,7 +1809,7 @@ async def preview_mp4(
         camera_files = [
             entry.name
             for entry in os.scandir(preview_dir)
-            if entry.name.startswith(file_start)
+            if is_camera_preview_frame(entry.name, camera_name)
         ]
         camera_files.sort()
 
@@ -1852,7 +1891,7 @@ async def preview_mp4(
 async def review_preview(
     request: Request,
     event_id: str,
-    format: str = Query(default="gif", enum=["gif", "mp4"]),
+    format: str = Query(default="gif", json_schema_extra={"enum": ["gif", "mp4"]}),
 ):
     try:
         review: ReviewSegment = ReviewSegment.get(ReviewSegment.id == event_id)

@@ -489,7 +489,7 @@ function MSEPlayer({
           if (sb.buffered && sb.buffered.length) {
             const end = sb.buffered.end(sb.buffered.length - 1) - 15;
             const start = sb.buffered.start(0);
-            if (end > start) {
+            if (end - start > 1) {
               sb.remove(start, end);
               msRef.current?.setLiveSeekableRange(end, end + 15);
             }
@@ -753,23 +753,6 @@ function MSEPlayer({
     videoRef.current.volume = volume;
   }, [volume, videoRef]);
 
-  // ensure we disconnect for slower connections
-
-  useEffect(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN && !playbackEnabled) {
-      if (bufferTimeout) {
-        clearTimeout(bufferTimeout);
-        setBufferTimeout(undefined);
-      }
-
-      setTimeout(() => {
-        if (!playbackEnabled) onDisconnect();
-      }, 10000);
-    }
-    // we know that these deps are correct
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playbackEnabled]);
-
   // stats and health samples
 
   const onHealthSampleRef = useRef(onHealthSample);
@@ -927,6 +910,9 @@ function MSEPlayer({
             // too many mse errors, try jsmpeg
             handleError("startup", `Max error count ${errorCount} exceeded.`);
           } else {
+            // onDisconnect flags the close as intentional, which would
+            // stop this reconnect
+            intentionalDisconnectRef.current = false;
             reconnect(5000);
           }
         }

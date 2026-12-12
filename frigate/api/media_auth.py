@@ -13,16 +13,19 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from enum import Enum
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
-from peewee import DoesNotExist
+from peewee import DoesNotExist, Field
 
 from frigate.config import FrigateConfig
-from frigate.const import EXPORT_DIR
+from frigate.const import CLIPS_DIR, EXPORT_DIR, SUB_CACHE_TAG
 from frigate.models import Export, User
 
 logger = logging.getLogger(__name__)
+
+_URI_SCHEME_AND_AUTHORITY = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/?]*")
 
 
 class MediaAuthResolution(str, Enum):
@@ -41,6 +44,36 @@ class MediaAuthResolution(str, Enum):
     UNKNOWN = "unknown"
 
 
+def split_request_uri(request_uri: str) -> tuple[str, str]:
+    """Split a raw request URI into its path and query string.
+
+    urlparse is not used since it reads a path starting with `//` as a host.
+    nginx ends the URI at a literal `#`, so anything after it is dropped.
+    """
+    uri = _URI_SCHEME_AND_AUTHORITY.sub("", request_uri, count=1)
+    path, _, query = uri.partition("#")[0].partition("?")
+    return path, query
+
+
+def normalize_request_path(path: str) -> str:
+    """Normalize a raw request path the way nginx does before matching locations.
+
+    nginx percent-decodes the path, merges repeated slashes and resolves dot
+    segments, while `X-Original-URL` carries the raw `$request_uri`.
+    """
+    segments: list[str] = []
+    for segment in unquote(path).split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if segments:
+                segments.pop()
+            continue
+        segments.append(segment)
+
+    return "/" + "/".join(segments)
+
+
 def extract_path(original_url: str | None) -> str | None:
     """Return the decoded path component of nginx's `X-Original-URL` header.
 
@@ -49,14 +82,14 @@ def extract_path(original_url: str | None) -> str | None:
     request like `/recordings/.../allowed_cam/../forbidden_cam/file.mp4`
     would (1) parse as the allowed camera in our auth check, (2) be served
     as the forbidden camera by nginx. To close the bypass we reject any URI
-    whose path contains `.` or `..` segments outright.
+    whose path contains `.` or `..` segments outright. Repeated slashes are
+    merged, as nginx does before matching locations.
     """
     if not original_url:
         return None
 
-    parsed = urlparse(original_url)
-    raw_path = parsed.path or original_url
-    decoded = unquote(raw_path)
+    path, _ = split_request_uri(original_url)
+    decoded = re.sub(r"/{2,}", "/", unquote(path))
     if not decoded:
         return None
 
@@ -104,11 +137,12 @@ def _resolve_recording(
     # /recordings/{date}                   → neutral
     # /recordings/{date}/{hour}            → multi-camera listing
     # /recordings/{date}/{hour}/{cam}/...  → camera
+    # /recordings/{date}/{hour}/{cam}@sub/... → camera (sub stream)
     if len(parts) <= 2:
         return MediaAuthResolution.LISTING_NEUTRAL, None
     if len(parts) == 3:
         return MediaAuthResolution.LISTING_MULTI_CAMERA, None
-    return MediaAuthResolution.CAMERA, parts[3]
+    return MediaAuthResolution.CAMERA, parts[3].removesuffix(SUB_CACHE_TAG)
 
 
 def _resolve_clip(
@@ -117,7 +151,9 @@ def _resolve_clip(
     # /clips                                          → multi-camera listing
     # /clips/thumbs/{cam}/...                         → camera
     # /clips/previews/{cam}/...                       → camera
+    # /clips/triggers/{cam}/...                       → camera
     # /clips/review/thumb-{cam}-{review_id}.webp      → camera (parsed)
+    # /clips/export/{export_id}.{ext}                 → camera (DB lookup)
     # /clips/faces/...                                → admin-only
     # /clips/genai-requests/...                       → admin-only
     # /clips/preview_restart_cache/...                → admin-only
@@ -129,7 +165,7 @@ def _resolve_clip(
 
     second = parts[1]
 
-    if second in ("thumbs", "previews"):
+    if second in ("thumbs", "previews", "triggers"):
         if len(parts) == 2:
             return MediaAuthResolution.LISTING_MULTI_CAMERA, None
         return MediaAuthResolution.CAMERA, parts[2]
@@ -141,6 +177,11 @@ def _resolve_clip(
         if camera:
             return MediaAuthResolution.CAMERA, camera
         return MediaAuthResolution.UNRESOLVED_MEDIA, None
+
+    if second == "export" and len(parts) == 3:
+        return _export_camera(
+            Export.thumb_path, os.path.join(CLIPS_DIR, "export", parts[2])
+        )
 
     if second in ("faces", "genai-requests", "preview_restart_cache"):
         return MediaAuthResolution.ADMIN_ONLY, None
@@ -201,15 +242,19 @@ def _resolve_export(
     if len(parts) != 2:
         return MediaAuthResolution.UNRESOLVED_MEDIA, None
 
-    filename = parts[1]
-    full_path = os.path.join(EXPORT_DIR, filename)
+    return _export_camera(Export.video_path, os.path.join(EXPORT_DIR, parts[1]))
+
+
+def _export_camera(
+    field: Field, full_path: str
+) -> tuple[MediaAuthResolution, str | None]:
     try:
-        export = Export.get(Export.video_path == full_path)
+        export = Export.get(field == full_path)
         return MediaAuthResolution.CAMERA, export.camera
     except DoesNotExist:
         return MediaAuthResolution.UNRESOLVED_MEDIA, None
     except Exception as e:
-        logger.warning("Export DB lookup failed for %s: %s", filename, e)
+        logger.warning("Export DB lookup failed for %s: %s", full_path, e)
         return MediaAuthResolution.UNRESOLVED_MEDIA, None
 
 
@@ -252,12 +297,11 @@ def deny_response_for_media_uri(
     path = extract_path(original_url)
 
     # `extract_path` returns None for URIs containing `.` or `..` segments.
-    # For media-root URIs that's a traversal attempt — deny outright. For
-    # non-media URIs, pass through (nginx / the backend handle them).
+    # Deny them when nginx would resolve them under a media root, and pass
+    # the rest through to nginx and the backend.
     if path is None:
-        raw = urlparse(original_url).path or original_url
-        decoded = unquote(raw)
-        first = decoded.lstrip("/").split("/", 1)[0] if decoded else ""
+        normalized = normalize_request_path(split_request_uri(original_url)[0])
+        first = normalized.lstrip("/").split("/", 1)[0]
         if first in ("clips", "recordings", "exports"):
             return 403
         return None
@@ -269,6 +313,9 @@ def deny_response_for_media_uri(
     if not role or role == "admin":
         return None
 
+    if resolution == MediaAuthResolution.ADMIN_ONLY:
+        return 403
+
     if not is_role_restricted(role, frigate_config):
         return None
 
@@ -277,7 +324,6 @@ def deny_response_for_media_uri(
 
     if resolution in (
         MediaAuthResolution.LISTING_MULTI_CAMERA,
-        MediaAuthResolution.ADMIN_ONLY,
         MediaAuthResolution.UNRESOLVED_MEDIA,
     ):
         return 403

@@ -22,7 +22,12 @@ from frigate.ffmpeg_presets import (
     parse_preset_hardware_acceleration_encode,
 )
 from frigate.models import Previews
-from frigate.util.image import copy_yuv_to_position, get_blank_yuv_frame, get_yuv_crop
+from frigate.util.image import (
+    copy_yuv_to_position,
+    get_blank_yuv_frame,
+    get_yuv_crop,
+    write_image,
+)
 from frigate.util.ownership import chown_to_runtime
 
 logger = logging.getLogger(__name__)
@@ -373,7 +378,7 @@ class PreviewRecorder:
         )
         cache_path = get_cache_image_name(self.camera_name, frame_time)
 
-        if not cv2.imwrite(
+        if not write_image(
             cache_path,
             small_frame,
             [
@@ -392,18 +397,20 @@ class PreviewRecorder:
     ) -> None:
         self.offline = False
 
-        # always write the first frame
         if self.start_time == 0:
             self.start_time = frame_time
-            self.output_frames.append(frame_time)
-            self.write_frame_to_cache(frame_time, frame)
+
+            if self.config.record.enabled:
+                self.output_frames.append(frame_time)
+                self.write_frame_to_cache(frame_time, frame)
+
             return
 
         # check if PREVIEW clip should be generated and cached frames reset
         if frame_time >= self.segment_end:
             if len(self.output_frames) > 0:
                 # save last frame to ensure consistent duration
-                if self.config.record:
+                if self.config.record.enabled:
                     self.output_frames.append(frame_time)
                     self.write_frame_to_cache(frame_time, frame)
 

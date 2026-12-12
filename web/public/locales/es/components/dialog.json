@@ -69,9 +69,9 @@
       "batchSuccess_other": "Se iniciaron {{count}} exportaciones. Abriendo el caso ahora.",
       "batchPartial": "Se iniciaron {{successful}} de {{total}} exportaciones. Cámaras fallidas: {{failedCameras}}",
       "batchFailed": "No se pudieron iniciar {{total}} exportaciones. Cámaras fallidas: {{failedCameras}}",
-      "batchQueuedSuccess_one": "1 exportación en cola. Abriendo el caso ahora.",
-      "batchQueuedSuccess_many": "{{count}} exportaciones en cola. Abriendo el caso ahora.",
-      "batchQueuedSuccess_other": "{{count}} exportaciones en cola. Abriendo el caso ahora.",
+      "batchQueuedSuccess_one": "1 exportación en cola.",
+      "batchQueuedSuccess_many": "{{count}} exportaciones en cola.",
+      "batchQueuedSuccess_other": "{{count}} exportaciones en cola.",
       "batchQueuedPartial": "{{successful}} de {{total}} exportaciones en cola. Cámaras fallidas: {{failedCameras}}",
       "batchQueueFailed": "No se pudieron poner en cola {{total}} exportaciones. Cámaras fallidas: {{failedCameras}}"
     },
@@ -87,8 +87,8 @@
       "newCaseDescriptionPlaceholder": "Descripción de caso",
       "newCaseOption": "Crear nuevo caso",
       "newCaseNamePlaceholder": "Nombre del nuevo caso",
-      "nonAdminHelp": "Se creará un nuevo caso para estas exportaciones.",
-      "placeholder": "Selecciona un caso"
+      "placeholder": "Selecciona un caso",
+      "nameRequired": "El nombre del caso es obligatorio"
     },
     "queueing": "Poniendo la exportación en cola…",
     "tabs": {
@@ -117,7 +117,9 @@
       "selectWithActivity": "Cámaras con objetos rastreados",
       "selectGroup": "Seleccionar grupo",
       "noMatchingCameras": "Ninguna cámara coincide con tu búsqueda",
-      "selectedCount": "{{selected}} / {{total}} seleccionadas"
+      "selectedCount": "{{selected}} / {{total}} seleccionadas",
+      "noCamerasSelected": "Selecciona al menos una cámara",
+      "caseNameDefault": "Exportación multicámara - {{date}}"
     },
     "multi": {
       "title_one": "Exportar 1 revisión",
@@ -131,16 +133,16 @@
       "exportButton_other": "Exportar {{count}} revisiones",
       "exportingButton": "Exportando...",
       "toast": {
-        "started_one": "Se inició 1 exportación. Abriendo el caso ahora.",
-        "started_many": "Se iniciaron {{count}} exportaciones. Abriendo el caso ahora.",
-        "started_other": "Se iniciaron {{count}} exportaciones. Abriendo el caso ahora.",
+        "started_one": "Se inició 1 exportación.",
+        "started_many": "Se iniciaron {{count}} exportaciones.",
+        "started_other": "Se iniciaron {{count}} exportaciones.",
         "partial": "Se iniciaron {{successful}} de {{total}} exportaciones. Fallidas: {{failedItems}}",
         "failed": "No se pudieron iniciar {{total}} exportaciones. Fallidas: {{failedItems}}"
       }
     },
     "stream": {
       "label": "Calidad",
-      "auto": "Auto",
+      "auto": "Automático",
       "main": "Original",
       "sub": "Bajo",
       "autoDesc": "Usa el stream princial y vuelve a la calidad baja del sub-stream si la principal no está disponible.",
@@ -204,14 +206,15 @@
     },
     "genaiDescription": {
       "toast": {
-        "error": "Falló al pedir descripción: {{error}}"
+        "error": "Error al solicitar la descripción: {{error}}",
+        "success": "Se ha solicitado una descripción generada por IA."
       }
     }
   },
   "imagePicker": {
-    "selectImage": "Seleccione la miniatura de un objeto rastreado",
+    "selectImage": "Seleccionar la miniatura de un objeto rastreado",
     "search": {
-      "placeholder": "Búsqueda por etiqueta o sub-etiqueta..."
+      "placeholder": "Búsqueda por etiqueta o subetiqueta…"
     },
     "noImages": "No se encontraron miniaturas para esta cámara",
     "unknownLabel": "Imagen de activación guardada"

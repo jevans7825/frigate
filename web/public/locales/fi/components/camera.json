@@ -63,11 +63,14 @@
           "label": "Yhteensopivuustila",
           "desc": "Ota tämä vaihtoehto käyttöön vain, jos kamerasi live-suoratoistossa näkyy väriartefakteja ja kuvan oikealla puolella on vinoviiva."
         },
-        "stream": "Kuvavirta",
+        "stream": "Kuvastriimi",
         "placeholder": "Valitse kuvavirta"
       },
       "birdseye": "Linnun silmä"
-    }
+    },
+    "showAll": "Näytä kaikki kameraryhmät",
+    "showLess": "Näytä vähemmän",
+    "editGroups": "Muokkaa kameraryhmiä"
   },
   "debug": {
     "options": {
@@ -81,6 +84,7 @@
     "zones": "Vyöhykkeet",
     "mask": "Peite",
     "motion": "Liike",
-    "regions": "Alueet"
+    "regions": "Alueet",
+    "paths": "Tiedostopolku"
   }
 }

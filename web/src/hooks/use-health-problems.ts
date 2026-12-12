@@ -58,7 +58,7 @@ export function useHealthProblems(
 
   const muteCheck = useCallback(
     async (id: string) => {
-      await axios.post(`notices/${id}/mute`);
+      await axios.post("notices/mute", { id });
       mutateMutedChecks();
     },
     [mutateMutedChecks],
@@ -66,7 +66,7 @@ export function useHealthProblems(
 
   const unmuteCheck = useCallback(
     async (id: string) => {
-      await axios.delete(`notices/${id}/hidden`);
+      await axios.post("notices/unhide", { id });
       mutateMutedChecks();
     },
     [mutateMutedChecks],
@@ -118,9 +118,10 @@ export function useHealthProblems(
                   ns: "views/system",
                   time: formatTime(notice.acknowledged_at),
                 })
-              : t("health.notices.firstSeen", {
+              : t("health.notices.occurred", {
                   ns: "views/system",
                   time: formatTime(notice.first_seen),
+                  lastTime: formatTime(notice.last_seen),
                   count: notice.count,
                 }),
         link: external ? undefined : link,
