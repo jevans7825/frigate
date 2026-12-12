@@ -154,6 +154,72 @@ class TestHttpVideoTools(BaseTestHttp):
 
         self.assertEqual(response.status_code, 200)
 
+    def test_enhanced_frame_reports_frames_and_ai(self):
+        with AuthTestClient(self.app) as client:
+            response = client.get(
+                f"/front_door/recordings/{SEGMENT_START + 3}/enhanced.jpg",
+                params={
+                    "x": 0.3,
+                    "y": 0.3,
+                    "w": 0.3,
+                    "h": 0.3,
+                    "stack": 5,
+                    "ai": True,
+                    "straighten": True,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["x-frames-total"], "5")
+        self.assertGreaterEqual(int(response.headers["x-frames-used"]), 1)
+        self.assertEqual(response.headers["x-enhance-ai"], "true")
+
+    def test_read_text_needs_lpr(self):
+        with AuthTestClient(self.app) as client:
+            response = client.get(
+                f"/front_door/recordings/{SEGMENT_START + 3}/read_text"
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["reason"], "lpr_disabled")
+
+    def test_read_text_votes_on_reads(self):
+        self.minimal_config["lpr"] = {"enabled": True}
+        app = self.create_app()
+        reads = [("ABC123", 0.9), ("ABC123", 0.8), ("A8C123", 0.7)]
+
+        with (
+            patch(
+                "frigate.api.video_tools.request_reads", return_value=reads
+            ) as requested,
+            AuthTestClient(app) as client,
+        ):
+            response = client.get(
+                f"/front_door/recordings/{SEGMENT_START + 3}/read_text",
+                params={"stack": 3, "ai": True},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["candidates"][0]["text"], "ABC123")
+        self.assertEqual(body["frames_with_text"], 3)
+        # the combined picture plus each lined up frame
+        self.assertEqual(len(requested.call_args.args[2]), body["frames_read"])
+
+    def test_read_text_when_reader_is_busy(self):
+        self.minimal_config["lpr"] = {"enabled": True}
+        app = self.create_app()
+
+        with (
+            patch("frigate.api.video_tools.request_reads", return_value=None),
+            AuthTestClient(app) as client,
+        ):
+            response = client.get(
+                f"/front_door/recordings/{SEGMENT_START + 3}/read_text"
+            )
+
+        self.assertEqual(response.status_code, 503)
+
     def test_enhanced_frame_without_recording(self):
         with AuthTestClient(self.app) as client:
             response = client.get("/front_door/recordings/5.0/enhanced.jpg")

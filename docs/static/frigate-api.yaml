@@ -4855,6 +4855,341 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /property-map:
+    get:
+      tags:
+        - Property Map
+      summary: The property map layout
+      description: |-
+        **Access:** Any authenticated user.
+
+        Where each camera sits on the map, and the map's settings.
+      operationId: get_map_property_map_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+    put:
+      tags:
+        - Property Map
+      summary: Save the property map layout
+      description: |-
+        **Access:** Admin role required.
+
+        Replace the layout. Cameras that don't exist are dropped.
+      operationId: put_map_property_map_put
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Layout'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /property-map/image:
+    get:
+      tags:
+        - Property Map
+      summary: The property map image
+      operationId: get_image_property_map_image_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                title: Response Get Image Property Map Image Get
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+      description: '**Access:** Any authenticated user.'
+    post:
+      tags:
+        - Property Map
+      summary: Upload the property map image
+      description: |-
+        **Access:** Admin role required.
+
+        Use an image, such as a floor plan or an aerial photo, as the map.
+
+        Camera places are stretched to the new image so they stay where they were.
+      operationId: upload_image_property_map_image_post
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_upload_image_property_map_image_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    delete:
+      tags:
+        - Property Map
+      summary: Remove the property map image
+      operationId: delete_image_property_map_image_delete
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /property-map/live:
+    get:
+      tags:
+        - Property Map
+      summary: Objects and sounds on the map right now
+      operationId: live_property_map_live_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+      description: '**Access:** Any authenticated user.'
+  /property-map/handoff/{object_id}:
+    get:
+      tags:
+        - Property Map
+      summary: Where a followed object went
+      description: |-
+        **Access:** Any authenticated user.
+
+        The camera and object id a followed object is on now, if it moved.
+
+        Returns found false while the object has not shown up on another camera.
+      operationId: handoff_property_map_handoff__object_id__get
+      parameters:
+        - name: object_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Object Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /property-map/journeys:
+    get:
+      tags:
+        - Property Map
+      summary: Objects followed across cameras
+      description: |-
+        **Access:** Any authenticated user.
+
+        Journeys across cameras in a period, newest first.
+
+        Args:
+            after: Start of the period, defaults to 24 hours ago
+            before: End of the period, defaults to now
+            label: Only this label
+      operationId: journeys_property_map_journeys_get
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            title: After
+        - name: before
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            title: Before
+        - name: label
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Label
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /property-map/journeys/{object_id}:
+    get:
+      tags:
+        - Property Map
+      summary: The journey a tracked object is part of
+      operationId: journey_property_map_journeys__object_id__get
+      parameters:
+        - name: object_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Object Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+      description: '**Access:** Any authenticated user.'
+  /property-map/links/{link_id}:
+    delete:
+      tags:
+        - Property Map
+      summary: Remove a wrong cross-camera link
+      description: |-
+        **Access:** Admin role required.
+
+        Split a journey where two different objects were linked.
+
+        The objects after the link get a new identity, so they form their own
+        journey.
+      operationId: delete_link_property_map_links__link_id__delete
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Link Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /property-map/sounds:
+    get:
+      tags:
+        - Property Map
+      summary: Sounds placed on the map
+      description: |-
+        **Access:** Any authenticated user.
+
+        Located sounds in a period, newest first, with the ones still going.
+
+        A sound is listed when the camera that heard it loudest is one the user
+        may see. Levels from other cameras are left out.
+      operationId: sounds_property_map_sounds_get
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            title: After
+        - name: before
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            title: Before
+        - name: label
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Label
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
   /{camera_name}/recordings/{frame_time}/enhanced.jpg:
     get:
       tags:
@@ -4863,7 +5198,7 @@ paths:
       description: |-
         **Access:** Authenticated user with access to the referenced camera.
 
-        Returns a recorded frame after cropping, upscaling, denoising, sharpening, and contrast lifting. Crop values are relative to the frame (0 to 1). stack combines several frames sampled a quarter second apart around the time, aligned to each other, which helps on still subjects.
+        Returns a recorded frame after cropping, upscaling, denoising, sharpening, and contrast lifting. Crop values are relative to the frame (0 to 1). stack combines several frames sampled a quarter second apart around the time, following the subject if it moves. straighten levels a tilted plate. ai upscales with an AI model that draws plausible detail. The X-Frames-Used, X-Frames-Total, and X-Enhance-AI headers describe the result.
       operationId: 
         enhanced_frame__camera_name__recordings__frame_time__enhanced_jpg_get
       parameters:
@@ -4958,6 +5293,151 @@ paths:
             minimum: 1
             default: 1
             title: Stack
+        - name: straighten
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Straighten
+        - name: ai
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Ai
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+  /{camera_name}/recordings/{frame_time}/read_text:
+    get:
+      tags:
+        - Video Tools
+      summary: Read a plate or text in a recorded frame
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Enhances the boxed area like enhanced.jpg, then reads the text in each lined up frame with the license plate recognition models and votes on the result. Needs license plate recognition turned on. AI upscaling is never used for reading, since it can invent letters.
+      operationId: read_text__camera_name__recordings__frame_time__read_text_get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+        - name: frame_time
+          in: path
+          required: true
+          schema:
+            type: number
+            title: Frame Time
+        - name: x
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            minimum: 0
+            default: 0.0
+            title: X
+        - name: y
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            minimum: 0
+            default: 0.0
+            title: Y
+        - name: w
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            exclusiveMinimum: 0
+            default: 1.0
+            title: W
+        - name: h
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            exclusiveMinimum: 0
+            default: 1.0
+            title: H
+        - name: scale
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 4
+            minimum: 1
+            default: 2.0
+            title: Scale
+        - name: denoise
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+            title: Denoise
+        - name: sharpen
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 3
+            minimum: 0
+            default: 1.0
+            title: Sharpen
+        - name: contrast
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+            title: Contrast
+        - name: stack
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 15
+            minimum: 1
+            default: 1
+            title: Stack
+        - name: straighten
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Straighten
+        - name: ai
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Ai
       responses:
         '200':
           description: Successful Response
@@ -9142,6 +9622,81 @@ components:
       required:
         - file
       title: Body_register_face_faces__name__register_post
+    Body_upload_image_property_map_image_post:
+      properties:
+        file:
+          type: string
+          format: binary
+          contentMediaType: application/octet-stream
+          title: File
+      type: object
+      required:
+        - file
+      title: Body_upload_image_property_map_image_post
+    CalibrationPair:
+      properties:
+        frame:
+          prefixItems:
+            - type: number
+            - type: number
+          type: array
+          maxItems: 2
+          minItems: 2
+          title: Frame
+        map:
+          prefixItems:
+            - type: number
+            - type: number
+          type: array
+          maxItems: 2
+          minItems: 2
+          title: Map
+      type: object
+      required:
+        - frame
+        - map
+      title: CalibrationPair
+      description: A spot on the ground seen in the camera's frame and found on 
+        the map.
+    CameraPlacement:
+      properties:
+        x:
+          type: number
+          title: X
+        y:
+          type: number
+          title: Y
+        direction:
+          type: number
+          title: Direction
+          default: 0.0
+        fov:
+          type: number
+          maximum: 360.0
+          minimum: 5.0
+          title: Fov
+          default: 90.0
+        range:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Range
+          default: 200.0
+        calibration:
+          items:
+            $ref: '#/components/schemas/CalibrationPair'
+          type: array
+          title: Calibration
+        audio_offset:
+          type: number
+          maximum: 40.0
+          minimum: -40.0
+          title: Audio Offset
+          default: 0.0
+      type: object
+      required:
+        - x
+        - y
+      title: CameraPlacement
     CameraSetBody:
       properties:
         value:
@@ -10294,6 +10849,65 @@ components:
         - total_alert
         - total_detection
       title: Last24HoursReview
+    Layout:
+      properties:
+        width:
+          type: integer
+          maximum: 20000.0
+          minimum: 50.0
+          title: Width
+          default: 1000
+        height:
+          type: integer
+          maximum: 20000.0
+          minimum: 50.0
+          title: Height
+          default: 700
+        meters_per_unit:
+          anyOf:
+            - type: number
+              exclusiveMinimum: 0.0
+            - type: 'null'
+          title: Meters Per Unit
+        cameras:
+          additionalProperties:
+            $ref: '#/components/schemas/CameraPlacement'
+          type: object
+          title: Cameras
+        walls:
+          items:
+            items:
+              prefixItems:
+                - type: number
+                - type: number
+              type: array
+              maxItems: 2
+              minItems: 2
+            type: array
+          type: array
+          title: Walls
+        boundary:
+          items:
+            prefixItems:
+              - type: number
+              - type: number
+            type: array
+            maxItems: 2
+            minItems: 2
+          type: array
+          title: Boundary
+        links:
+          items:
+            prefixItems:
+              - type: string
+              - type: string
+            type: array
+            maxItems: 2
+            minItems: 2
+          type: array
+          title: Links
+      type: object
+      title: Layout
     MediaSyncBody:
       properties:
         dry_run:

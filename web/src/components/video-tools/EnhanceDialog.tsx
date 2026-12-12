@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import axios from "axios";
 import { useTranslation } from "react-i18next";
 import { useApiHost } from "@/api";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
@@ -17,6 +18,20 @@ import { cn } from "@/lib/utils";
 
 type Box = { x: number; y: number; w: number; h: number };
 
+type EnhancedImage = {
+  url: string;
+  used: number;
+  total: number;
+  ai: boolean;
+};
+
+type PlateCandidate = { text: string; confidence: number; votes: number };
+
+type Reading =
+  | { state: "loading" }
+  | { state: "done"; candidates: PlateCandidate[] }
+  | { state: "error"; reason?: string };
+
 type EnhanceDialogProps = {
   camera: string;
   frameTime: number;
@@ -32,7 +47,9 @@ function clamp(value: number) {
 
 /**
  * Enhance (fork addition): pick an area of a recorded frame and get it back
- * enlarged, denoised, sharpened, and with lifted contrast.
+ * enlarged, denoised, sharpened, and with lifted contrast. Frames around the
+ * moment can be combined (following a moving subject), a tilted plate can be
+ * straightened, an AI model can do the enlarging, and the plate can be read.
  */
 export default function EnhanceDialog({
   camera,
@@ -50,18 +67,31 @@ export default function EnhanceDialog({
   const [contrast, setContrast] = useState(true);
   const [sharpen, setSharpen] = useState(true);
   const [stack, setStack] = useState(true);
-  const [resultUrl, setResultUrl] = useState<string>();
+  const [straighten, setStraighten] = useState(false);
+  const [ai, setAi] = useState(false);
+  const [result, setResult] = useState<EnhancedImage>();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [reading, setReading] = useState<Reading>();
 
   // a new frame starts fresh
   useEffect(() => {
     if (open) {
       setBox(null);
-      setResultUrl(undefined);
+      setResult(undefined);
       setFailed(false);
+      setReading(undefined);
     }
   }, [open, frameTime]);
+
+  // the picture lives in a blob URL, freed when it is replaced
+  useEffect(() => {
+    return () => {
+      if (result) {
+        URL.revokeObjectURL(result.url);
+      }
+    };
+  }, [result]);
 
   const originalUrl = `${apiHost}api/${camera}/recordings/${frameTime}/snapshot.jpg`;
 
@@ -119,40 +149,67 @@ export default function EnhanceDialog({
     );
   }, []);
 
-  const enhancedUrl = useMemo(() => {
-    const params = new URLSearchParams({
+  const params = useMemo(() => {
+    const values: Record<string, string> = {
       scale,
       denoise: String(denoise),
       contrast: String(contrast),
       sharpen: sharpen ? "1" : "0",
       stack: stack ? "9" : "1",
-    });
+      straighten: String(straighten),
+      ai: String(ai),
+    };
 
     if (box) {
-      params.set("x", box.x.toFixed(4));
-      params.set("y", box.y.toFixed(4));
-      params.set("w", box.w.toFixed(4));
-      params.set("h", box.h.toFixed(4));
+      values.x = box.x.toFixed(4);
+      values.y = box.y.toFixed(4);
+      values.w = box.w.toFixed(4);
+      values.h = box.h.toFixed(4);
     }
 
-    return `${apiHost}api/${camera}/recordings/${frameTime}/enhanced.jpg?${params.toString()}`;
-  }, [
-    apiHost,
-    box,
-    camera,
-    contrast,
-    denoise,
-    frameTime,
-    scale,
-    sharpen,
-    stack,
-  ]);
+    return values;
+  }, [ai, box, contrast, denoise, scale, sharpen, stack, straighten]);
 
-  const runEnhance = useCallback(() => {
+  const runEnhance = useCallback(async () => {
     setFailed(false);
     setLoading(true);
-    setResultUrl(enhancedUrl);
-  }, [enhancedUrl]);
+
+    try {
+      const response = await axios.get<Blob>(
+        `${camera}/recordings/${frameTime}/enhanced.jpg`,
+        { params, responseType: "blob" },
+      );
+      setResult({
+        url: URL.createObjectURL(response.data),
+        used: Number(response.headers["x-frames-used"] ?? 1),
+        total: Number(response.headers["x-frames-total"] ?? 1),
+        ai: response.headers["x-enhance-ai"] === "true",
+      });
+    } catch {
+      setResult(undefined);
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [camera, frameTime, params]);
+
+  const runRead = useCallback(async () => {
+    setReading({ state: "loading" });
+
+    try {
+      const response = await axios.get<{ candidates: PlateCandidate[] }>(
+        `${camera}/recordings/${frameTime}/read_text`,
+        // reading always combines frames: the vote needs several reads
+        { params: { ...params, stack: "9" } },
+      );
+      setReading({ state: "done", candidates: response.data.candidates });
+    } catch (error) {
+      const reason = axios.isAxiosError(error)
+        ? (error.response?.data as { reason?: string } | undefined)?.reason
+        : undefined;
+      setReading({ state: "error", reason });
+    }
+  }, [camera, frameTime, params]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -247,6 +304,26 @@ export default function EnhanceDialog({
               />
               <Label htmlFor="enhance-stack">{t("enhance.stack")}</Label>
             </div>
+            <div
+              className="flex items-center gap-2"
+              title={t("enhance.straightenHint")}
+            >
+              <Switch
+                id="enhance-straighten"
+                checked={straighten}
+                onCheckedChange={setStraighten}
+              />
+              <Label htmlFor="enhance-straighten">
+                {t("enhance.straighten")}
+              </Label>
+            </div>
+            <div
+              className="flex items-center gap-2"
+              title={t("enhance.aiHint")}
+            >
+              <Switch id="enhance-ai" checked={ai} onCheckedChange={setAi} />
+              <Label htmlFor="enhance-ai">{t("enhance.ai")}</Label>
+            </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -257,42 +334,108 @@ export default function EnhanceDialog({
             >
               {t("enhance.run")}
             </Button>
+            <Button
+              onClick={runRead}
+              disabled={reading?.state === "loading"}
+              data-testid="enhance-read"
+            >
+              {t("enhance.read.run")}
+            </Button>
             {box && (
               <Button onClick={() => setBox(null)}>
                 {t("enhance.clearArea")}
               </Button>
             )}
-            {resultUrl && !loading && !failed && (
+            {result && !loading && (
               <Button asChild>
-                <a href={resultUrl} download={`${camera}_enhanced.jpg`}>
+                <a
+                  href={result.url}
+                  download={`${camera}_enhanced${result.ai ? "_ai" : ""}.jpg`}
+                >
                   {t("enhance.download")}
                 </a>
               </Button>
             )}
           </div>
-          {resultUrl && (
+          {reading && (
+            <div
+              className="flex flex-col gap-1 rounded-md border p-3 text-sm"
+              data-testid="enhance-reading"
+            >
+              {reading.state === "loading" && (
+                <ActivityIndicator className="my-2" />
+              )}
+              {reading.state === "error" && (
+                <div className="text-danger">
+                  {reading.reason === "lpr_disabled"
+                    ? t("enhance.read.lprOff")
+                    : reading.reason === "busy"
+                      ? t("enhance.read.busy")
+                      : t("enhance.read.failed")}
+                </div>
+              )}
+              {reading.state === "done" && reading.candidates.length === 0 && (
+                <div className="text-muted-foreground">
+                  {t("enhance.read.noText")}
+                </div>
+              )}
+              {reading.state === "done" && reading.candidates.length > 0 && (
+                <>
+                  <div className="text-muted-foreground">
+                    {t("enhance.read.title")}
+                  </div>
+                  {reading.candidates.map((candidate, index) => (
+                    <div
+                      key={candidate.text}
+                      className="flex items-baseline gap-3"
+                    >
+                      <span
+                        className={cn(
+                          "font-mono tracking-wider",
+                          index === 0 ? "text-lg font-semibold" : "text-base",
+                        )}
+                      >
+                        {candidate.text}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {t("enhance.read.confidence", {
+                          percent: Math.round(candidate.confidence * 100),
+                        })}
+                      </span>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          )}
+          {(result || loading || failed) && (
             <div className="flex flex-col gap-1">
-              <div className="text-sm text-muted-foreground">
-                {t("enhance.enhanced")}
+              <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <span>{t("enhance.enhanced")}</span>
+                {result && !loading && result.total > 1 && (
+                  <span data-testid="enhance-frames">
+                    {t("enhance.combined", {
+                      used: result.used,
+                      total: result.total,
+                    })}
+                  </span>
+                )}
               </div>
+              {result && !loading && result.ai && (
+                <div
+                  className="rounded-md bg-amber-500/15 px-2 py-1 text-sm text-amber-700 dark:text-amber-400"
+                  data-testid="enhance-ai-notice"
+                >
+                  {t("enhance.aiResult")}
+                </div>
+              )}
               {loading && <ActivityIndicator className="my-6" />}
-              {failed && (
+              {failed && !loading && (
                 <div className="text-sm text-danger">{t("enhance.failed")}</div>
               )}
-              <img
-                key={resultUrl}
-                src={resultUrl}
-                alt=""
-                className={cn(
-                  "w-full rounded-md",
-                  (loading || failed) && "hidden",
-                )}
-                onLoad={() => setLoading(false)}
-                onError={() => {
-                  setLoading(false);
-                  setFailed(true);
-                }}
-              />
+              {result && !loading && (
+                <img src={result.url} alt="" className="w-full rounded-md" />
+              )}
             </div>
           )}
         </div>

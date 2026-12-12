@@ -93,6 +93,7 @@ const sidebars: SidebarsConfig = {
           "configuration/household",
           "configuration/video_tools",
           "configuration/smart_detection",
+          "configuration/property_map",
         ],
       },
       {

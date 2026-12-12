@@ -266,3 +266,43 @@ class SmartAlert(Model):
     time = DateTimeField(index=True)
     snapshot = CharField(max_length=255, default="")
     acknowledged = BooleanField(default=False)
+
+
+class PropertyMap(Model):
+    """The property map layout drawn in the UI (fork addition)."""
+
+    id = CharField(null=False, primary_key=True, max_length=20)
+    layout = JSONField(default=dict)
+    image = CharField(max_length=255, default="")
+    updated_at = DateTimeField()
+
+
+class CrossCameraLink(Model):
+    """One object followed from one camera to the next (fork addition)."""
+
+    id = CharField(null=False, primary_key=True, max_length=40)
+    identity = CharField(index=True, max_length=40)
+    label = CharField(max_length=32)
+    from_camera = CharField(max_length=20)
+    from_object = CharField(index=True, max_length=30)
+    to_camera = CharField(max_length=20)
+    to_object = CharField(index=True, max_length=30)
+    gap = FloatField(default=0)
+    score = FloatField(default=0)
+    reasons = JSONField(default=list)
+    time = DateTimeField(index=True)
+
+
+class SoundLocation(Model):
+    """A sound placed on the property map from its loudness at each camera (fork addition)."""
+
+    id = CharField(null=False, primary_key=True, max_length=40)
+    label = CharField(max_length=64)
+    start_time = DateTimeField(index=True)
+    end_time = DateTimeField()
+    # camera to its loudest dBFS while the sound was heard
+    levels = JSONField(default=dict)
+    loudest_camera = CharField(max_length=20)
+    x = FloatField(null=True)
+    y = FloatField(null=True)
+    radius = FloatField(null=True)

@@ -125,6 +125,7 @@ def require_admin_by_default():
         "/notifications/",  # /notifications/pubkey, /notifications/register
         "/share/",  # /share/{token} public clip links, the token grants access
         "/smart/",  # fork insights; camera-scoped, /smart/models enforces admin
+        "/property-map",  # fork map; camera-scoped, edits enforce admin
     )
 
     async def admin_checker(request: Request):

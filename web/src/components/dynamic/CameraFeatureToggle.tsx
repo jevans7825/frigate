@@ -47,6 +47,7 @@ export default function CameraFeatureToggle({
 }: CameraFeatureToggleProps) {
   const content = (
     <div
+      aria-label={title}
       onClick={disabled ? undefined : onClick}
       className={cn(
         "flex flex-col items-center justify-center",

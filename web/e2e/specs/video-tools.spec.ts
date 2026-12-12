@@ -188,6 +188,94 @@ test.describe("History tools @high @mobile", () => {
     await expect.poll(() => requested.length).toBe(1);
     expect(requested[0]).toContain("scale=3");
   });
+
+  test("enhance shows combined frames and marks AI results", async ({
+    frigateApp,
+  }) => {
+    await withRecordingCameras(frigateApp);
+    const page = frigateApp.page;
+    await openRecordingView(frigateApp);
+    const requested: string[] = [];
+    // a 1x1 JPEG is enough for the browser to show a picture
+    const pixel = Buffer.from(
+      "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==",
+      "base64",
+    );
+    await page.route(
+      "**/api/front_door/recordings/*/enhanced.jpg**",
+      (route) => {
+        requested.push(route.request().url());
+        return route.fulfill({
+          status: 200,
+          contentType: "image/jpeg",
+          headers: {
+            "x-frames-used": "7",
+            "x-frames-total": "9",
+            "x-enhance-ai": "true",
+          },
+          body: pixel,
+        });
+      },
+    );
+
+    const dialog = await openTool(frigateApp, /enhance this frame/i);
+    await dialog.getByRole("switch", { name: /ai upscale/i }).click();
+    await dialog.getByRole("switch", { name: /straighten/i }).click();
+    await dialog.getByTestId("enhance-run").click();
+
+    await expect(dialog.getByTestId("enhance-frames")).toHaveText(
+      /7 of 9 frames/,
+    );
+    await expect(dialog.getByTestId("enhance-ai-notice")).toBeVisible();
+    expect(requested[0]).toContain("ai=true");
+    expect(requested[0]).toContain("straighten=true");
+  });
+
+  test("read plate lists the likely readings", async ({ frigateApp }) => {
+    await withRecordingCameras(frigateApp);
+    const page = frigateApp.page;
+    await openRecordingView(frigateApp);
+    await page.route("**/api/front_door/recordings/*/read_text**", (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          candidates: [
+            { text: "ABC123", confidence: 0.82, votes: 6 },
+            { text: "A8C123", confidence: 0.12, votes: 1 },
+          ],
+          frames_read: 10,
+          frames_with_text: 8,
+        },
+      }),
+    );
+
+    const dialog = await openTool(frigateApp, /enhance this frame/i);
+    await dialog.getByTestId("enhance-read").click();
+
+    const reading = dialog.getByTestId("enhance-reading");
+    await expect(reading).toContainText("ABC123");
+    await expect(reading).toContainText("82% sure");
+    await expect(reading).toContainText("A8C123");
+  });
+
+  test("read plate explains when LPR is off", async ({ frigateApp }) => {
+    await withRecordingCameras(frigateApp);
+    const page = frigateApp.page;
+    await openRecordingView(frigateApp);
+    await page.route("**/api/front_door/recordings/*/read_text**", (route) =>
+      route.fulfill({
+        status: 409,
+        json: { success: false, reason: "lpr_disabled", message: "off" },
+      }),
+    );
+
+    const dialog = await openTool(frigateApp, /enhance this frame/i);
+    await dialog.getByTestId("enhance-read").click();
+
+    await expect(dialog.getByTestId("enhance-reading")).toContainText(
+      /license plate recognition/i,
+    );
+  });
 });
 
 test.describe("Multi-angle player @medium @mobile", () => {

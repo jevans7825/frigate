@@ -10,6 +10,7 @@ import {
   LuClapperboard,
   LuConstruction,
   LuLayoutGrid,
+  LuMap,
   LuRadar,
 } from "react-icons/lu";
 import { MdCategory, MdChat, MdVideoLibrary } from "react-icons/md";
@@ -30,6 +31,7 @@ export const ID_MULTIVIEW = 101;
 export const ID_AUDIO = 102;
 export const ID_HIGHLIGHTS = 103;
 export const ID_INSIGHTS = 104;
+export const ID_PROPERTY_MAP = 105;
 
 export default function useNavigation(
   variant: "primary" | "secondary" = "primary",
@@ -124,6 +126,13 @@ export default function useNavigation(
           icon: LuRadar,
           title: "views/insights:nav",
           url: "/insights",
+        },
+        {
+          id: ID_PROPERTY_MAP,
+          variant,
+          icon: LuMap,
+          title: "views/propertyMap:nav",
+          url: "/map",
         },
         {
           id: ID_PLAYGROUND,

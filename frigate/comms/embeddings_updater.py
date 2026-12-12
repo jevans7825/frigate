@@ -31,6 +31,8 @@ class EmbeddingsRequestEnum(Enum):
     reindex = "reindex"
     # LPR
     reprocess_plate = "reprocess_plate"
+    # fork: read text from an enhanced frame
+    read_text = "read_text"
     # Review Descriptions
     summarize_review = "summarize_review"
     regenerate_review_description = "regenerate_review_description"

@@ -13,7 +13,13 @@ The single camera live view has a **Rewind** button next to **History**. Pick 10
 
 The History player has a **Tools** menu with four entries:
 
-- **Enhance this frame** opens the frame on screen. Drag over the area you care about, such as a plate or a face, and choose how much to enlarge it. Frigate crops the main stream frame, reduces noise, enlarges it, lifts contrast, and sharpens it. **Stack frames** averages five frames in a row, which removes grain from still subjects like a parked car but blurs moving ones. This is classic image processing; it can't add detail the camera never recorded.
+- **Enhance this frame** opens the frame on screen. Drag over the area you care about, such as a plate or a face, and choose how much to enlarge it. Frigate crops the main stream frame, reduces noise, enlarges it, lifts contrast, and sharpens it. The options are:
+  - **Stack frames** combines nine frames from about two seconds around the moment. Frigate follows the boxed subject from frame to frame, so this works on a passing car as well as a parked one. Frames that are much blurrier than the rest are left out, and the result says how many frames were combined. Combining removes grain and compression blocks, and the small shifts between frames bring back a little real detail.
+  - **Straighten** levels a tilted plate or sign. When the plate's outline is visible it is warped flat; otherwise the picture is turned so its edges run level.
+  - **AI upscale** enlarges the picture with a small AI model (Real-ESRGAN, bundled with Frigate and run on the CPU). It looks much sharper, but the model draws in detail it expects to see, which may not be what the camera recorded. Results that used it carry a notice and are saved with `_ai` in the file name. Don't rely on them as evidence.
+  - **Read plate** reads the text in the boxed area with Frigate's [license plate recognition](license_plate_recognition.md) models, so LPR must be enabled. Each combined frame is read on its own as well as the finished picture, and the reads are put to a vote, letter by letter when needed. It lists the most likely readings with how sure it is. AI upscaling is never used for reading, since it can invent letters.
+
+  Without AI upscale, this is classic image processing: it can't add detail the camera never recorded.
 - **Share a clip link** makes a link anyone can open to watch a clip without a Frigate login, until the link expires. See [share links](#share-links).
 - **Download evidence pack** downloads a zip for the incident. See [evidence packs](#evidence-packs).
 - **Watch all angles** opens the [multi-angle player](#multi-angle-player) at the same moment.

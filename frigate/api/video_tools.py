@@ -10,7 +10,8 @@ import html
 import logging
 import os
 import threading
-from typing import Any
+from dataclasses import asdict
+from typing import Annotated, Any
 
 import cv2
 from fastapi import APIRouter, Depends, Query, Request
@@ -34,9 +35,15 @@ from frigate.models import Recordings, ReviewSegment, ShareLink
 from frigate.util.recording_coverage import recording_overlap
 from frigate.video_tools import audio as audio_review
 from frigate.video_tools.clips import local_timezone, render_clip
-from frigate.video_tools.enhance import EnhanceOptions, enhance, read_frames
+from frigate.video_tools.enhance import (
+    EnhanceOptions,
+    EnhanceResult,
+    enhance_frames,
+    read_frames,
+)
 from frigate.video_tools.evidence import EvidenceRequest, build_pack
 from frigate.video_tools.highlights import build_reel, reel_request
+from frigate.video_tools.plate_reader import request_reads, vote
 from frigate.video_tools.share import (
     ShareLinkError,
     create_link,
@@ -45,6 +52,7 @@ from frigate.video_tools.share import (
     get_active_link,
     render_in_background,
 )
+from frigate.video_tools.straighten import straighten
 
 logger = logging.getLogger(__name__)
 
@@ -81,34 +89,26 @@ def _username(request: Request) -> str | None:
 # Enhance
 
 
-@router.get(
-    "/{camera_name}/recordings/{frame_time}/enhanced.jpg",
-    dependencies=[Depends(require_camera_access)],
-    summary="Enhance a recorded frame",
-    description=(
-        "Returns a recorded frame after cropping, upscaling, denoising, "
-        "sharpening, and contrast lifting. Crop values are relative to the "
-        "frame (0 to 1). stack combines several frames sampled a quarter "
-        "second apart around the time, aligned to each other, which helps on "
-        "still subjects."
-    ),
-)
-def enhanced_frame(
-    request: Request,
-    camera_name: str,
-    frame_time: float,
-    x: float = Query(0.0, ge=0, le=1),
-    y: float = Query(0.0, ge=0, le=1),
-    w: float = Query(1.0, gt=0, le=1),
-    h: float = Query(1.0, gt=0, le=1),
-    scale: float = Query(2.0, ge=1, le=4),
-    denoise: bool = True,
-    sharpen: float = Query(1.0, ge=0, le=3),
-    contrast: bool = True,
-    stack: int = Query(1, ge=1, le=15),
-):
-    config: FrigateConfig = request.app.frigate_config
+class EnhanceQuery(BaseModel):
+    """Query parameters shared by the enhance and read text routes."""
 
+    x: float = Field(0.0, ge=0, le=1)
+    y: float = Field(0.0, ge=0, le=1)
+    w: float = Field(1.0, gt=0, le=1)
+    h: float = Field(1.0, gt=0, le=1)
+    scale: float = Field(2.0, ge=1, le=4)
+    denoise: bool = True
+    sharpen: float = Field(1.0, ge=0, le=3)
+    contrast: bool = True
+    stack: int = Field(1, ge=1, le=15)
+    straighten: bool = False
+    ai: bool = False
+
+
+def _enhance_recording(
+    config: FrigateConfig, camera_name: str, frame_time: float, query: EnhanceQuery
+) -> EnhanceResult | JSONResponse:
+    """Read the frames around a time and enhance them, or an error response."""
     if camera_name not in config.cameras:
         return _error("Camera not found", 404)
 
@@ -127,27 +127,44 @@ def enhanced_frame(
         config.ffmpeg,
         recording.path,
         frame_time - float(recording.start_time),
-        stack,
+        query.stack,
     )
 
     if not frames:
         return _error(f"Unable to read a frame at {frame_time}", 404)
 
-    image = enhance(
-        frames,
-        EnhanceOptions(
-            x=x,
-            y=y,
-            w=w,
-            h=h,
-            scale=scale,
-            denoise=denoise,
-            sharpen=sharpen,
-            contrast=contrast,
-            stack=stack,
-        ),
+    return enhance_frames(frames, EnhanceOptions(**query.model_dump()))
+
+
+@router.get(
+    "/{camera_name}/recordings/{frame_time}/enhanced.jpg",
+    dependencies=[Depends(require_camera_access)],
+    summary="Enhance a recorded frame",
+    description=(
+        "Returns a recorded frame after cropping, upscaling, denoising, "
+        "sharpening, and contrast lifting. Crop values are relative to the "
+        "frame (0 to 1). stack combines several frames sampled a quarter "
+        "second apart around the time, following the subject if it moves. "
+        "straighten levels a tilted plate. ai upscales with an AI model that "
+        "draws plausible detail. The X-Frames-Used, X-Frames-Total, and "
+        "X-Enhance-AI headers describe the result."
+    ),
+)
+def enhanced_frame(
+    request: Request,
+    camera_name: str,
+    frame_time: float,
+    query: Annotated[EnhanceQuery, Query()],
+):
+    config: FrigateConfig = request.app.frigate_config
+    result = _enhance_recording(config, camera_name, frame_time, query)
+
+    if isinstance(result, JSONResponse):
+        return result
+
+    ok, encoded = cv2.imencode(
+        ".jpg", result.image, [int(cv2.IMWRITE_JPEG_QUALITY), 95]
     )
-    ok, encoded = cv2.imencode(".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
 
     if not ok:
         return _error("Unable to encode the enhanced frame", 500)
@@ -155,7 +172,73 @@ def enhanced_frame(
     return Response(
         encoded.tobytes(),
         media_type="image/jpeg",
-        headers={"Cache-Control": "private, max-age=3600"},
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Frames-Used": str(result.used),
+            "X-Frames-Total": str(result.total),
+            "X-Enhance-AI": "true" if result.ai else "false",
+        },
+    )
+
+
+@router.get(
+    "/{camera_name}/recordings/{frame_time}/read_text",
+    dependencies=[Depends(require_camera_access)],
+    summary="Read a plate or text in a recorded frame",
+    description=(
+        "Enhances the boxed area like enhanced.jpg, then reads the text in "
+        "each lined up frame with the license plate recognition models and "
+        "votes on the result. Needs license plate recognition turned on. AI "
+        "upscaling is never used for reading, since it can invent letters."
+    ),
+)
+def read_text(
+    request: Request,
+    camera_name: str,
+    frame_time: float,
+    query: Annotated[EnhanceQuery, Query()],
+):
+    config: FrigateConfig = request.app.frigate_config
+
+    if not config.lpr.enabled:
+        return JSONResponse(
+            content={
+                "success": False,
+                "reason": "lpr_disabled",
+                "message": "License plate recognition is turned off",
+            },
+            status_code=409,
+        )
+
+    # reading drawn-in detail would turn a guess into an answer
+    query = query.model_copy(update={"ai": False})
+    result = _enhance_recording(config, camera_name, frame_time, query)
+
+    if isinstance(result, JSONResponse):
+        return result
+
+    images = [result.image] + [
+        straighten(layer) if query.straighten else layer for layer in result.layers
+    ]
+    reads = request_reads(request.app.embeddings, camera_name, images)
+
+    if reads is None:
+        return JSONResponse(
+            content={
+                "success": False,
+                "reason": "busy",
+                "message": "The text reader is busy, try again",
+            },
+            status_code=503,
+        )
+
+    return JSONResponse(
+        content={
+            "success": True,
+            "candidates": [asdict(c) for c in vote(reads)],
+            "frames_read": len(images),
+            "frames_with_text": len(reads),
+        }
     )
 
 
