@@ -210,13 +210,18 @@ class CrossCameraTracker:
 
         # oldest first, so the first to show up claims a shared source
         for sighting in sorted(active, key=lambda s: s.first_seen):
-            if sighting.linked_from or now - sighting.first_seen > RELINK_S:
+            if sighting.linked_from:
                 continue
 
+            new = now - sighting.first_seen <= RELINK_S
             candidates = [
                 candidate
                 for source in self._ended + active
-                if (candidate := self._score(sighting, source)) is not None
+                # a sighting is linked when it starts, or, when it started
+                # while the other camera still held the object (overlapping
+                # views), as soon as that camera lets go of it
+                if (new or (source.ended and now - source.last_seen <= RELINK_S))
+                and (candidate := self._score(sighting, source)) is not None
             ]
 
             if not candidates:

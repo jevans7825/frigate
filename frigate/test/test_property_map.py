@@ -195,6 +195,26 @@ class TestCrossCamera(unittest.TestCase):
         links = self.tracker.link(START + 4)
         self.assertEqual([(k.from_object, k.to_object) for k in links], [("a", "b")])
 
+    def test_links_when_the_other_camera_lets_go_late(self):
+        # overlapping views: the front camera keeps the person for much longer
+        # than RELINK_S after the side camera first sees them
+        self.walk("front", [_person("a")], START)
+        side = [_person("b", box=[0, 300, 100, 600])]
+
+        for step in range(1, RELINK_S + 6):
+            self.walk("side", side, START + step)
+            self.walk("front", [_person("a")], START + step)
+            self.assertEqual(self.tracker.link(START + step), [])
+
+        later = START + RELINK_S + 7
+        self.walk("front", [], later)
+        self.walk("side", side, later)
+        links = self.tracker.link(later)
+        self.assertEqual([(k.from_object, k.to_object) for k in links], [("a", "b")])
+        found = self.tracker.handoff("a")
+        assert found is not None
+        self.assertEqual(found.object_id, "b")
+
     def test_stops_looking_after_a_while(self):
         self.walk("side", [_person("b")], START)
         self.walk("front", [_person("a")], START - 5)
