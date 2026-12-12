@@ -5,7 +5,12 @@ import { useMemo } from "react";
 import { isDesktop } from "react-device-detect";
 import { FaCompactDisc, FaVideo } from "react-icons/fa";
 import { IoSearch } from "react-icons/io5";
-import { LuConstruction } from "react-icons/lu";
+import {
+  LuAudioLines,
+  LuClapperboard,
+  LuConstruction,
+  LuLayoutGrid,
+} from "react-icons/lu";
 import { MdCategory, MdChat, MdVideoLibrary } from "react-icons/md";
 import { TbFaceId } from "react-icons/tb";
 import useSWR from "swr";
@@ -19,6 +24,10 @@ export const ID_PLAYGROUND = 5;
 export const ID_FACE_LIBRARY = 6;
 export const ID_CLASSIFICATION = 7;
 export const ID_CHAT = 8;
+// fork additions
+export const ID_MULTIVIEW = 101;
+export const ID_AUDIO = 102;
+export const ID_HIGHLIGHTS = 103;
 
 export default function useNavigation(
   variant: "primary" | "secondary" = "primary",
@@ -34,6 +43,22 @@ export default function useNavigation(
         agent?.roles?.includes("chat"),
       ),
     [config?.genai],
+  );
+
+  const hasRecordingCameras = useMemo(
+    () =>
+      Object.values(config?.cameras ?? {}).some(
+        (camera) => camera.enabled_in_config && camera.record.enabled_in_config,
+      ),
+    [config?.cameras],
+  );
+
+  const hasAudioCameras = useMemo(
+    () =>
+      Object.values(config?.cameras ?? {}).some(
+        (camera) => camera.enabled_in_config && camera.audio.enabled_in_config,
+      ),
+    [config?.cameras],
   );
 
   return useMemo(
@@ -68,6 +93,30 @@ export default function useNavigation(
           url: "/export",
         },
         {
+          id: ID_MULTIVIEW,
+          variant,
+          icon: LuLayoutGrid,
+          title: "views/videoTools:nav.multiview",
+          url: "/multiview",
+          enabled: hasRecordingCameras,
+        },
+        {
+          id: ID_AUDIO,
+          variant,
+          icon: LuAudioLines,
+          title: "views/videoTools:nav.audio",
+          url: "/audio",
+          enabled: hasAudioCameras,
+        },
+        {
+          id: ID_HIGHLIGHTS,
+          variant,
+          icon: LuClapperboard,
+          title: "views/videoTools:nav.highlights",
+          url: "/highlights",
+          enabled: hasRecordingCameras,
+        },
+        {
           id: ID_PLAYGROUND,
           variant,
           icon: LuConstruction,
@@ -100,6 +149,13 @@ export default function useNavigation(
           enabled: isDesktop && isAdmin && hasChatAgent,
         },
       ] as NavData[],
-    [config?.face_recognition?.enabled, hasChatAgent, variant, isAdmin],
+    [
+      config?.face_recognition?.enabled,
+      hasChatAgent,
+      variant,
+      isAdmin,
+      hasRecordingCameras,
+      hasAudioCameras,
+    ],
   );
 }

@@ -65,6 +65,7 @@ from frigate.api import (
     preview,
     record,
     review,
+    video_tools,
 )
 from frigate.api import app as main_app
 from frigate.api.auth import require_admin_by_default
@@ -153,6 +154,7 @@ ROUTERS = [
     hardware.router,
     notices.router,
     household.router,
+    video_tools.router,
     household.notes_router,
     event.router,
     media.router,

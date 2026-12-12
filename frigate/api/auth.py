@@ -123,6 +123,7 @@ def require_admin_by_default():
         "/jobs/export/",  # /jobs/export/{export_id}
         "/vod/",  # /vod/{camera_name}/...
         "/notifications/",  # /notifications/pubkey, /notifications/register
+        "/share/",  # /share/{token} public clip links, the token grants access
     )
 
     async def admin_checker(request: Request):

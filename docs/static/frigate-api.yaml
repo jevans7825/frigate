@@ -4529,6 +4529,579 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /{camera_name}/recordings/{frame_time}/enhanced.jpg:
+    get:
+      tags:
+        - Video Tools
+      summary: Enhance a recorded frame
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Returns a recorded frame after cropping, upscaling, denoising, sharpening, and contrast lifting. Crop values are relative to the frame (0 to 1). stack combines several frames sampled a quarter second apart around the time, aligned to each other, which helps on still subjects.
+      operationId: 
+        enhanced_frame__camera_name__recordings__frame_time__enhanced_jpg_get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+        - name: frame_time
+          in: path
+          required: true
+          schema:
+            type: number
+            title: Frame Time
+        - name: x
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            minimum: 0
+            default: 0.0
+            title: X
+        - name: y
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            minimum: 0
+            default: 0.0
+            title: Y
+        - name: w
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            exclusiveMinimum: 0
+            default: 1.0
+            title: W
+        - name: h
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 1
+            exclusiveMinimum: 0
+            default: 1.0
+            title: H
+        - name: scale
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 4
+            minimum: 1
+            default: 2.0
+            title: Scale
+        - name: denoise
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+            title: Denoise
+        - name: sharpen
+          in: query
+          required: false
+          schema:
+            type: number
+            maximum: 3
+            minimum: 0
+            default: 1.0
+            title: Sharpen
+        - name: contrast
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+            title: Contrast
+        - name: stack
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 15
+            minimum: 1
+            default: 1
+            title: Stack
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+  /review/{review_id}/evidence.zip:
+    get:
+      tags:
+        - Video Tools
+      summary: Download an evidence pack for a review item
+      description: |-
+        **Access:** Any authenticated user.
+
+        A zip with the clip, object snapshots, notes, incident metadata, and a SHA256SUMS file. include_other_cameras adds the same time range from every other camera the user can see.
+      operationId: review_evidence_pack_review__review_id__evidence_zip_get
+      parameters:
+        - name: review_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Review Id
+        - name: include_other_cameras
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Include Other Cameras
+        - name: padding
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 120
+            minimum: 0
+            default: 5
+            title: Padding
+        - name: before
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+                maximum: 900
+                minimum: 0
+              - type: 'null'
+            description: Seconds before the item; overrides padding
+            title: Before
+          description: Seconds before the item; overrides padding
+        - name: after
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+                maximum: 900
+                minimum: 0
+              - type: 'null'
+            description: Seconds after the item; overrides padding
+            title: After
+          description: Seconds after the item; overrides padding
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /{camera_name}/start/{start_ts}/end/{end_ts}/evidence.zip:
+    get:
+      tags:
+        - Video Tools
+      summary: Download an evidence pack for a time range
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        A zip with the clip of each chosen camera, object snapshots, notes, incident metadata, and a SHA256SUMS file. cameras is a comma separated list of extra cameras to include.
+      operationId: 
+        range_evidence_pack__camera_name__start__start_ts__end__end_ts__evidence_zip_get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+        - name: start_ts
+          in: path
+          required: true
+          schema:
+            type: number
+            title: Start Ts
+        - name: end_ts
+          in: path
+          required: true
+          schema:
+            type: number
+            title: End Ts
+        - name: cameras
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Cameras
+        - name: include_other_cameras
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Include Other Cameras
+        - name: title
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+            default: ''
+            title: Title
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+  /{camera_name}/audio/review:
+    get:
+      tags:
+        - Video Tools
+      summary: Audio review data for a camera
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Loudness per time bucket, loud periods above a threshold, and the review items that include an audio label, for a time range.
+      operationId: audio_review_data__camera_name__audio_review_get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+        - name: after
+          in: query
+          required: true
+          schema:
+            type: number
+            title: After
+        - name: before
+          in: query
+          required: true
+          schema:
+            type: number
+            title: Before
+        - name: bucket
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 3600
+            minimum: 10
+            default: 60
+            title: Bucket
+        - name: threshold
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 0
+            minimum: -100
+            default: -30
+            title: Threshold
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+  /{camera_name}/start/{start_ts}/end/{end_ts}/audio.m4a:
+    get:
+      tags:
+        - Video Tools
+      summary: Audio only clip
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        The recorded audio of a time range as an AAC (m4a) file.
+      operationId: 
+        audio_clip__camera_name__start__start_ts__end__end_ts__audio_m4a_get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+        - name: start_ts
+          in: path
+          required: true
+          schema:
+            type: number
+            title: Start Ts
+        - name: end_ts
+          in: path
+          required: true
+          schema:
+            type: number
+            title: End Ts
+        - name: download
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Download
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+  /{camera_name}/highlights:
+    post:
+      tags:
+        - Video Tools
+      summary: Build a highlight reel
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Starts building a highlight reel of one camera's review items for a day. The reel appears on the Exports page when it is done.
+      operationId: start_highlight_reel__camera_name__highlights_post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HighlightReelBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+  /{camera_name}/share:
+    post:
+      tags:
+        - Video Tools
+      summary: Create a share link
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Creates an expiring link that plays one clip without a Frigate login. Anyone with the link can watch the clip until it expires.
+      operationId: create_share_link__camera_name__share_post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShareLinkBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+  /share_links:
+    get:
+      tags:
+        - Video Tools
+      summary: List active share links
+      operationId: list_share_links_share_links_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /share_links/{link_id}:
+    delete:
+      tags:
+        - Video Tools
+      summary: Revoke a share link
+      operationId: revoke_share_link_share_links__link_id__delete
+      parameters:
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Link Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /share/{token}:
+    get:
+      tags:
+        - Video Tools
+      summary: Shared clip page
+      description: |-
+        **Access:** Public — no authentication required.
+
+        A public page that plays a shared clip. No login is needed.
+      operationId: share_page_share__token__get
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Token
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            text/html:
+              schema:
+                type: string
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+      x-required-role: public
+  /share/{token}/video.mp4:
+    get:
+      tags:
+        - Video Tools
+      summary: Shared clip video
+      description: |-
+        **Access:** Public — no authentication required.
+
+        The video of a shared clip. No login is needed.
+      operationId: share_video_share__token__video_mp4_get
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Token
+        - name: download
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Download
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+      x-required-role: public
   /events/notes:
     get:
       tags:
@@ -9311,6 +9884,32 @@ components:
         - label
       title: HardwareUnit
       description: One physical piece of hardware.
+    HighlightReelBody:
+      properties:
+        date:
+          type: string
+          format: date
+          title: Date
+          description: The local day to build a reel for
+        severity:
+          anyOf:
+            - items:
+                type: string
+              type: array
+            - type: 'null'
+          title: Severity
+          description: alert, detection, or both
+        seconds_per_item:
+          anyOf:
+            - type: integer
+              maximum: 60.0
+              minimum: 2.0
+            - type: 'null'
+          title: Seconds Per Item
+      type: object
+      required:
+        - date
+      title: HighlightReelBody
     HwaccelFamily:
       properties:
         key:
@@ -9722,6 +10321,30 @@ components:
         - alert
         - detection
       title: SeverityEnum
+    ShareLinkBody:
+      properties:
+        start_time:
+          type: number
+          title: Start Time
+        end_time:
+          type: number
+          title: End Time
+        expires_hours:
+          anyOf:
+            - type: integer
+              minimum: 1.0
+            - type: 'null'
+          title: Expires Hours
+        title:
+          type: string
+          maxLength: 100
+          title: Title
+          default: ''
+      type: object
+      required:
+        - start_time
+        - end_time
+      title: ShareLinkBody
     StartExportResponse:
       properties:
         success:

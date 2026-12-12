@@ -83,6 +83,7 @@ from .proxy import ProxyConfig
 from .telemetry import TelemetryConfig
 from .tls import TlsConfig
 from .ui import UIConfig
+from .video_tools import VideoToolsConfig
 
 __all__ = ["FrigateConfig"]
 
@@ -717,6 +718,12 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=HouseholdConfig,
         title="Household",
         description="Household helpers: camera offline and tamper alerts, mail's here, and bin night reminders.",
+    )
+
+    video_tools: VideoToolsConfig = Field(
+        default_factory=VideoToolsConfig,
+        title="Video tools",
+        description="Clip tools: expiring share links and daily highlight reels.",
     )
 
     camera_groups: dict[str, CameraGroupConfig] = Field(

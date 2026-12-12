@@ -41,6 +41,7 @@ import {
   WebRTCUnavailableReason,
 } from "@/types/live";
 import { RecordingStartingPoint } from "@/types/record";
+import InstantRewindButton from "@/components/video-tools/InstantRewindButton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   isDesktop,
@@ -724,6 +725,9 @@ export default function LiveCameraView({
                   </div>
                 )}
               </Button>
+              {camera.record.enabled_in_config && (
+                <InstantRewindButton camera={camera.name} />
+              )}
             </div>
           ) : (
             <div />
