@@ -117,6 +117,7 @@ from frigate.util.services import set_file_limit
 from frigate.version import VERSION
 from frigate.video_tools.highlights import VideoToolsScheduler
 from frigate.watchdog import FrigateWatchdog
+from frigate.widgets.bridge import WidgetBridge
 
 logger = logging.getLogger(__name__)
 
@@ -613,6 +614,17 @@ class FrigateApp:
         set_map_monitor(self.property_map_monitor)
         self.property_map_monitor.start()
 
+    def start_widgets(self) -> None:
+        if not self.config.widgets.enabled:
+            return
+
+        if not self.config.mqtt.enabled:
+            logger.warning("Phone widgets need MQTT, which is turned off")
+            return
+
+        self.widget_bridge = WidgetBridge(self.config, self.stop_event)
+        self.widget_bridge.start()
+
     def start_video_tools(self) -> None:
         self.video_tools_scheduler = VideoToolsScheduler(self.config, self.stop_event)
         self.video_tools_scheduler.start()
@@ -798,6 +810,7 @@ class FrigateApp:
         self.start_household_monitor()
         self.start_smart_detection()
         self.start_property_map()
+        self.start_widgets()
         self.start_video_tools()
         self.start_watchdog()
 
