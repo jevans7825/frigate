@@ -119,7 +119,7 @@ const MODELS = {
   ],
 };
 
-test.describe("Insights page @high", () => {
+test.describe("Insights page @high @mobile", () => {
   test.beforeEach(async ({ frigateApp }) => {
     const page = frigateApp.page;
     await page.route("**/api/smart/occupancy", (route) =>
