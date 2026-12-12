@@ -64,6 +64,7 @@ i18n
       "views/system",
       "views/wall",
       "views/videoTools",
+      "views/insights",
       "config/cameras",
       "config/global",
       "config/groups",

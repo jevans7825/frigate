@@ -209,6 +209,47 @@ test.describe("Multi-angle player @medium @mobile", () => {
     await page.getByRole("button", { name: "garage" }).click();
     await expect(page.getByTestId("multiview-garage")).toBeVisible();
   });
+
+  test("moves cameras and follows a person", async ({ frigateApp }) => {
+    await withRecordingCameras(frigateApp);
+    const page = frigateApp.page;
+    let followRequests = 0;
+    await page.route("**/api/*/recordings**", (route) =>
+      route.fulfill({ json: [] }),
+    );
+    await page.route("**/api/smart/follow/backyard/recorded**", (route) => {
+      followRequests += 1;
+      return route.fulfill({ json: { max_zoom: 3, tracks: [] } });
+    });
+
+    await frigateApp.goto(
+      `/multiview?cameras=front_door,backyard&t=${playbackTime}`,
+    );
+
+    const tiles = page.locator(
+      "[data-testid^='multiview-']:not([data-testid*='handle'])",
+    );
+    await expect(tiles.first()).toHaveAttribute(
+      "data-testid",
+      "multiview-front_door",
+    );
+
+    await page.getByRole("button", { name: "Move backyard earlier" }).click();
+    await expect(tiles.first()).toHaveAttribute(
+      "data-testid",
+      "multiview-backyard",
+    );
+    await expect(page).toHaveURL(
+      /cameras=backyard%2Cfront_door|cameras=backyard,front_door/,
+    );
+
+    await page
+      .getByRole("button", {
+        name: "Follow a person on backyard (virtual PTZ)",
+      })
+      .click();
+    await expect.poll(() => followRequests).toBeGreaterThan(0);
+  });
 });
 
 test.describe("Audio review @medium @mobile", () => {

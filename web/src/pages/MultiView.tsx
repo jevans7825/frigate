@@ -3,6 +3,9 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import useSWR from "swr";
 import { IoMdArrowRoundBack } from "react-icons/io";
+import { LuChevronLeft, LuChevronRight, LuGripVertical } from "react-icons/lu";
+import { TbFocusCentered } from "react-icons/tb";
+import RecordedFollowFrame from "@/components/smart-detection/RecordedFollowFrame";
 import DynamicVideoPlayer from "@/components/player/dynamic/DynamicVideoPlayer";
 import { DynamicVideoController } from "@/components/player/dynamic/DynamicVideoController";
 import { Button } from "@/components/ui/button";
@@ -19,6 +22,18 @@ const HOUR = 3600;
 // how far a follower may drift from the main camera before it is re-seeked
 const MAX_DRIFT_S = 1.0;
 const SYNC_INTERVAL_MS = 750;
+// the last camera selection and order, used when the url names none
+const SAVED_CAMERAS_KEY = "multiview-cameras";
+
+function savedCameras(): string[] {
+  try {
+    return (localStorage.getItem(SAVED_CAMERAS_KEY) ?? "")
+      .split(",")
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
 
 function hourRange(timestamp: number): TimeRange {
   const after = Math.floor(timestamp / HOUR) * HOUR;
@@ -69,7 +84,7 @@ export default function MultiView() {
   );
 
   const cameras = useMemo(() => {
-    const requested = searchParams.get("cameras")?.split(",") ?? [];
+    const requested = searchParams.get("cameras")?.split(",") ?? savedCameras();
     const valid = requested.filter((name) => recordingCameras.includes(name));
     return valid.length ? valid : recordingCameras.slice(0, 4);
   }, [recordingCameras, searchParams]);
@@ -97,14 +112,16 @@ export default function MultiView() {
     setCurrentTime(timestamp);
   }, []);
 
-  const toggleCamera = useCallback(
-    (name: string) => {
-      const next = cameras.includes(name)
-        ? cameras.filter((c) => c !== name)
-        : [...cameras, name];
-
+  const showCameras = useCallback(
+    (next: string[]) => {
       if (!next.length) {
         return;
+      }
+
+      try {
+        localStorage.setItem(SAVED_CAMERAS_KEY, next.join(","));
+      } catch {
+        // private browsing; the order still lives in the url
       }
 
       // new players start where the main camera is now
@@ -114,8 +131,55 @@ export default function MultiView() {
         { replace: true },
       );
     },
-    [cameras, currentTime, setSearchParams],
+    [currentTime, setSearchParams],
   );
+
+  const toggleCamera = useCallback(
+    (name: string) =>
+      showCameras(
+        cameras.includes(name)
+          ? cameras.filter((c) => c !== name)
+          : [...cameras, name],
+      ),
+    [cameras, showCameras],
+  );
+
+  // put the camera at index `from` where the camera at index `to` is
+  const moveCamera = useCallback(
+    (from: number, to: number) => {
+      if (from === to || to < 0 || to >= cameras.length) {
+        return;
+      }
+
+      const next = [...cameras];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      showCameras(next);
+    },
+    [cameras, showCameras],
+  );
+
+  // cameras whose video follows a person (virtual PTZ)
+  const [following, setFollowing] = useState<string[]>([]);
+  const toggleFollow = useCallback(
+    (name: string) =>
+      setFollowing((current) =>
+        current.includes(name)
+          ? current.filter((c) => c !== name)
+          : [...current, name],
+      ),
+    [],
+  );
+  const getTimes = useMemo(
+    () =>
+      Object.fromEntries(
+        cameras.map((name) => [name, () => playerTimes.current[name]]),
+      ),
+    [cameras],
+  );
+
+  const [dragging, setDragging] = useState<number>();
+  const [dropTarget, setDropTarget] = useState<number>();
 
   // followers chase the main camera: same play state, within MAX_DRIFT_S
   useEffect(() => {
@@ -231,12 +295,14 @@ export default function MultiView() {
           </div>
         ) : (
           <div
-            className="grid min-h-0 flex-1 gap-2 overflow-auto"
+            className="grid min-h-0 flex-1 content-start gap-2 overflow-auto"
             style={{
               gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              // rows as tall as their 16:9 tiles, so tiles never overlap
+              gridAutoRows: "max-content",
             }}
           >
-            {cameras.map((name) => (
+            {cameras.map((name, index) => (
               <div
                 key={name}
                 data-testid={`multiview-${name}`}
@@ -245,8 +311,40 @@ export default function MultiView() {
                   name === mainCamera
                     ? "border-selected"
                     : "cursor-pointer border-transparent",
+                  dropTarget === index &&
+                    dragging !== index &&
+                    "ring-4 ring-primary/60",
+                  dragging === index && "opacity-50",
                 )}
+                onDragOver={(e) => {
+                  if (dragging !== undefined) {
+                    e.preventDefault();
+                    setDropTarget(index);
+                  }
+                }}
+                onDragLeave={() =>
+                  setDropTarget((target) =>
+                    target === index ? undefined : target,
+                  )
+                }
+                onDrop={(e) => {
+                  e.preventDefault();
+
+                  if (dragging !== undefined) {
+                    moveCamera(dragging, index);
+                  }
+
+                  setDragging(undefined);
+                  setDropTarget(undefined);
+                }}
                 onClickCapture={(e) => {
+                  // the move buttons and drag handle are not a pick
+                  if (
+                    (e.target as HTMLElement).closest("[data-multiview-handle]")
+                  ) {
+                    return;
+                  }
+
                   if (name !== mainCamera) {
                     // the first click only picks the main camera
                     e.stopPropagation();
@@ -255,38 +353,93 @@ export default function MultiView() {
                   }
                 }}
               >
-                <div className="absolute left-2 top-2 z-30 rounded bg-black/60 px-2 py-0.5 text-xs text-white">
-                  {name.replaceAll("_", " ")}
-                  {name === mainCamera && ` · ${t("multiview.leader")}`}
+                <div
+                  className="absolute left-2 top-2 z-30 flex cursor-grab items-center gap-1 rounded bg-black/60 px-1 py-0.5 text-xs text-white active:cursor-grabbing"
+                  draggable
+                  title={t("multiview.dragToMove")}
+                  data-testid={`multiview-handle-${name}`}
+                  data-multiview-handle
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", name);
+                    setDragging(index);
+                  }}
+                  onDragEnd={() => {
+                    setDragging(undefined);
+                    setDropTarget(undefined);
+                  }}
+                >
+                  <LuGripVertical className="size-3.5" />
+                  <span className="px-1">
+                    {name.replaceAll("_", " ")}
+                    {name === mainCamera && ` · ${t("multiview.leader")}`}
+                  </span>
+                  <button
+                    className={cn(
+                      "rounded px-1 hover:bg-white/20",
+                      following.includes(name) && "bg-selected",
+                    )}
+                    aria-label={t("multiview.follow", { camera: name })}
+                    aria-pressed={following.includes(name)}
+                    title={t("multiview.follow", { camera: name })}
+                    onClick={() => toggleFollow(name)}
+                  >
+                    <TbFocusCentered className="size-3.5" />
+                  </button>
+                  {index > 0 && (
+                    <button
+                      className="rounded px-1 hover:bg-white/20"
+                      aria-label={t("multiview.moveEarlier", { camera: name })}
+                      onClick={() => moveCamera(index, index - 1)}
+                    >
+                      <LuChevronLeft className="size-3.5" />
+                    </button>
+                  )}
+                  {index < cameras.length - 1 && (
+                    <button
+                      className="rounded px-1 hover:bg-white/20"
+                      aria-label={t("multiview.moveLater", { camera: name })}
+                      onClick={() => moveCamera(index, index + 1)}
+                    >
+                      <LuChevronRight className="size-3.5" />
+                    </button>
+                  )}
                 </div>
-                <DynamicVideoPlayer
+                <RecordedFollowFrame
                   camera={name}
+                  enabled={following.includes(name)}
                   timeRange={chunk}
-                  cameraPreviews={previews ?? []}
-                  startTimestamp={anchor}
-                  isScrubbing={false}
-                  hotKeys={name === mainCamera}
-                  supportsFullscreen={false}
-                  fullscreen={false}
-                  onControllerReady={(controller) => {
-                    controllers.current[name] = controller;
-                  }}
-                  onTimestampUpdate={(timestamp) => {
-                    playerTimes.current[name] = timestamp;
+                  getTime={getTimes[name]}
+                >
+                  <DynamicVideoPlayer
+                    camera={name}
+                    timeRange={chunk}
+                    cameraPreviews={previews ?? []}
+                    startTimestamp={anchor}
+                    isScrubbing={false}
+                    hotKeys={name === mainCamera}
+                    supportsFullscreen={false}
+                    fullscreen={false}
+                    onControllerReady={(controller) => {
+                      controllers.current[name] = controller;
+                    }}
+                    onTimestampUpdate={(timestamp) => {
+                      playerTimes.current[name] = timestamp;
 
-                    if (name === mainCamera) {
-                      setCurrentTime(timestamp);
-                    }
-                  }}
-                  onClipEnded={name === mainCamera ? onClipEnded : undefined}
-                  onSeekToTime={(timestamp) => {
-                    if (name === mainCamera) {
-                      jumpTo(timestamp);
-                    }
-                  }}
-                  setFullResolution={() => {}}
-                  toggleFullscreen={() => {}}
-                />
+                      if (name === mainCamera) {
+                        setCurrentTime(timestamp);
+                      }
+                    }}
+                    onClipEnded={name === mainCamera ? onClipEnded : undefined}
+                    onSeekToTime={(timestamp) => {
+                      if (name === mainCamera) {
+                        jumpTo(timestamp);
+                      }
+                    }}
+                    setFullResolution={() => {}}
+                    toggleFullscreen={() => {}}
+                  />
+                </RecordedFollowFrame>
               </div>
             ))}
           </div>

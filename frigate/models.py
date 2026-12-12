@@ -237,3 +237,32 @@ class ShareLink(Model):
     created_at = DateTimeField()
     expires_at = DateTimeField(index=True)
     views = IntegerField(default=0)
+
+
+class ZoneOccupancy(Model):
+    """Object counts in one zone over one history step (fork addition)."""
+
+    camera = CharField(max_length=20)
+    zone = CharField(max_length=64)
+    label = CharField(max_length=32)
+    bucket = DateTimeField(index=True)
+    max_count = IntegerField(default=0)
+    avg_count = FloatField(default=0)
+
+    class Meta:
+        indexes = ((("camera", "zone", "label", "bucket"), True),)
+
+
+class SmartAlert(Model):
+    """A left behind or taken away alert (fork addition)."""
+
+    id = CharField(null=False, primary_key=True, max_length=40)
+    camera = CharField(index=True, max_length=20)
+    kind = CharField(max_length=20)
+    label = CharField(max_length=32)
+    object_id = CharField(max_length=30)
+    zones = JSONField(default=list)
+    box = JSONField(default=list)
+    time = DateTimeField(index=True)
+    snapshot = CharField(max_length=255, default="")
+    acknowledged = BooleanField(default=False)
