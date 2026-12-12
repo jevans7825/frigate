@@ -18,6 +18,7 @@ class Tags(Enum):
     notices = "Notices"
     notifications = "Notifications"
     preview = "Preview"
+    property_map = "Property Map"
     recordings = "Recordings"
     review = "Review"
     smart_detection = "Smart Detection"

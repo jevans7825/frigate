@@ -79,6 +79,7 @@ from .logger import LoggerConfig
 from .mqtt import MqttConfig
 from .network import NetworkingConfig
 from .profile import ProfileDefinitionConfig
+from .property_map import PropertyMapConfig
 from .proxy import ProxyConfig
 from .smart_detection import SmartDetectionConfig, check_shared_devices
 from .telemetry import TelemetryConfig
@@ -731,6 +732,12 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=SmartDetectionConfig,
         title="Smart detection",
         description="Zone occupancy, left behind and taken away alerts, visitor log, pet finder, virtual PTZ, and models that share a device.",
+    )
+
+    property_map: PropertyMapConfig = Field(
+        default_factory=PropertyMapConfig,
+        title="Property map",
+        description="Cross-camera tracking and the sound locator, which use the camera layout drawn on the property map.",
     )
 
     camera_groups: dict[str, CameraGroupConfig] = Field(

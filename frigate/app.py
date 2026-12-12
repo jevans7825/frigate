@@ -63,18 +63,21 @@ from frigate.jobs.export import reap_stale_exports
 from frigate.jobs.motion_search import stop_all_motion_search_jobs
 from frigate.log import _stop_logging
 from frigate.models import (
+    CrossCameraLink,
     Event,
     EventNote,
     Export,
     Notice,
     NoticeStats,
     Previews,
+    PropertyMap,
     Recordings,
     RecordingsToDelete,
     Regions,
     ReviewSegment,
     ShareLink,
     SmartAlert,
+    SoundLocation,
     Timeline,
     Trigger,
     User,
@@ -85,6 +88,8 @@ from frigate.notices.registry import NoticeRegistry
 from frigate.object_detection.base import ObjectDetectProcess
 from frigate.object_detection.util import create_detection_input_shm
 from frigate.output.output import OutputProcess
+from frigate.property_map import set_monitor as set_map_monitor
+from frigate.property_map.monitor import PropertyMapMonitor
 from frigate.ptz.autotrack import PtzAutoTracker
 from frigate.ptz.onvif import OnvifController
 from frigate.record.cleanup import RecordingCleanup
@@ -340,6 +345,9 @@ class FrigateApp:
             ShareLink,
             ZoneOccupancy,
             SmartAlert,
+            PropertyMap,
+            CrossCameraLink,
+            SoundLocation,
         ]
         self.db.bind(models)
 
@@ -595,6 +603,16 @@ class FrigateApp:
         set_smart_monitor(self.smart_detection_monitor)
         self.smart_detection_monitor.start()
 
+    def start_property_map(self) -> None:
+        self.property_map_monitor = PropertyMapMonitor(
+            self.config,
+            SmartFrameSource(self.detected_frames_processor),
+            self.camera_metrics,
+            self.stop_event,
+        )
+        set_map_monitor(self.property_map_monitor)
+        self.property_map_monitor.start()
+
     def start_video_tools(self) -> None:
         self.video_tools_scheduler = VideoToolsScheduler(self.config, self.stop_event)
         self.video_tools_scheduler.start()
@@ -779,6 +797,7 @@ class FrigateApp:
         self.start_record_cleanup()
         self.start_household_monitor()
         self.start_smart_detection()
+        self.start_property_map()
         self.start_video_tools()
         self.start_watchdog()
 
