@@ -86,6 +86,7 @@ from .telemetry import TelemetryConfig
 from .tls import TlsConfig
 from .ui import UIConfig
 from .video_tools import VideoToolsConfig
+from .widgets import WidgetsConfig
 
 __all__ = ["FrigateConfig"]
 
@@ -738,6 +739,12 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=PropertyMapConfig,
         title="Property map",
         description="Cross-camera tracking and the sound locator, which use the camera layout drawn on the property map.",
+    )
+
+    widgets: WidgetsConfig = Field(
+        default_factory=WidgetsConfig,
+        title="Phone widgets",
+        description="Home Assistant entities over MQTT for phone widgets and watch tiles.",
     )
 
     camera_groups: dict[str, CameraGroupConfig] = Field(

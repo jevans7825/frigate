@@ -161,6 +161,7 @@ const sidebars: SidebarsConfig = {
       },
       "integrations/mqtt",
       "integrations/homekit",
+      "integrations/phone-widgets",
       "configuration/metrics",
       "integrations/third_party_extensions",
     ],
