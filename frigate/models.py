@@ -223,3 +223,17 @@ class EventNote(Model):
     tags = JSONField(default=list)
     updated_by = CharField(max_length=100, null=True)
     updated_at = DateTimeField()
+
+
+class ShareLink(Model):
+    """An expiring public link to one recorded clip (fork addition)."""
+
+    id = CharField(null=False, primary_key=True, max_length=64)
+    camera = CharField(index=True, max_length=20)
+    start_time = DateTimeField()
+    end_time = DateTimeField()
+    title = CharField(max_length=100, default="")
+    created_by = CharField(max_length=100, null=True)
+    created_at = DateTimeField()
+    expires_at = DateTimeField(index=True)
+    views = IntegerField(default=0)

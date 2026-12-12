@@ -73,6 +73,7 @@ from frigate.models import (
     RecordingsToDelete,
     Regions,
     ReviewSegment,
+    ShareLink,
     Timeline,
     Trigger,
     User,
@@ -100,6 +101,7 @@ from frigate.util.process import FrigateProcess
 from frigate.util.runtime_deps import RuntimeDependencyError
 from frigate.util.services import set_file_limit
 from frigate.version import VERSION
+from frigate.video_tools.highlights import VideoToolsScheduler
 from frigate.watchdog import FrigateWatchdog
 
 logger = logging.getLogger(__name__)
@@ -324,6 +326,7 @@ class FrigateApp:
             Timeline,
             User,
             Trigger,
+            ShareLink,
         ]
         self.db.bind(models)
 
@@ -558,6 +561,10 @@ class FrigateApp:
         set_monitor(self.household_monitor)
         self.household_monitor.start()
 
+    def start_video_tools(self) -> None:
+        self.video_tools_scheduler = VideoToolsScheduler(self.config, self.stop_event)
+        self.video_tools_scheduler.start()
+
     def start_watchdog(self) -> None:
         self.frigate_watchdog = FrigateWatchdog(self.detectors, self.stop_event)
 
@@ -737,6 +744,7 @@ class FrigateApp:
         self.start_event_cleanup()
         self.start_record_cleanup()
         self.start_household_monitor()
+        self.start_video_tools()
         self.start_watchdog()
 
         # publish for the recording/review/embeddings processes, which start

@@ -1540,6 +1540,62 @@
       }
     }
   },
+  "video_tools": {
+    "label": "Video tools",
+    "description": "Clip tools: expiring share links and daily highlight reels.",
+    "share_links": {
+      "label": "Share links",
+      "description": "Expiring links that let someone without a Frigate login watch one clip.",
+      "enabled": {
+        "label": "Enable shareable clip links",
+        "description": "Allow signed in users to create expiring links that play a clip without a Frigate login."
+      },
+      "default_expiry_hours": {
+        "label": "Default link lifetime",
+        "description": "Hours a new share link stays valid when no lifetime is chosen."
+      },
+      "max_expiry_hours": {
+        "label": "Longest link lifetime",
+        "description": "The longest lifetime, in hours, a share link may be given."
+      },
+      "max_clip_seconds": {
+        "label": "Longest shared clip",
+        "description": "The longest clip, in seconds, a share link may cover."
+      }
+    },
+    "highlights": {
+      "label": "Highlight reels",
+      "description": "Short videos stitched from a day's review items.",
+      "auto": {
+        "label": "Build daily highlight reels",
+        "description": "Build a highlight reel of the previous day for each camera, every day at the set time. Reels appear on the Exports page."
+      },
+      "time": {
+        "label": "Daily build time",
+        "description": "Local time (HH:MM, 24 hour) to build the previous day's reels."
+      },
+      "cameras": {
+        "label": "Cameras",
+        "description": "Cameras to build daily reels for. Leave empty for every camera that records."
+      },
+      "severity": {
+        "label": "Review severities",
+        "description": "Which review items go in a reel: alert, detection, or both."
+      },
+      "seconds_per_item": {
+        "label": "Seconds per item",
+        "description": "How many seconds of each review item go in the reel."
+      },
+      "pre_roll": {
+        "label": "Seconds before each item",
+        "description": "Seconds of video kept from before each review item starts."
+      },
+      "max_items": {
+        "label": "Most items per reel",
+        "description": "The most review items a single reel may hold."
+      }
+    }
+  },
   "camera_groups": {
     "label": "Camera groups",
     "description": "Configuration for named camera groups used to organize cameras in the UI.",
