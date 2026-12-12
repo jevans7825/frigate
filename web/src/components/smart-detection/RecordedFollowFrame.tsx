@@ -19,6 +19,8 @@ type RecordedFollowFrameProps = {
   timeRange: TimeRange;
   // the playback time of this camera's player
   getTime: () => number | undefined;
+  // follow only these tracked objects, such as one person's journey
+  onlyIds?: string[];
   children: ReactNode;
 };
 
@@ -31,6 +33,7 @@ export default function RecordedFollowFrame({
   enabled,
   timeRange,
   getTime,
+  onlyIds,
   children,
 }: RecordedFollowFrameProps) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -59,10 +62,10 @@ export default function RecordedFollowFrame({
         return;
       }
 
-      const target = pickTarget(
-        recordedBoxes(data.tracks, time),
-        targetId.current,
-      );
+      const tracks = onlyIds
+        ? data.tracks.filter((track) => onlyIds.includes(track.id))
+        : data.tracks;
+      const target = pickTarget(recordedBoxes(tracks, time), targetId.current);
 
       if (!target) {
         if (Math.abs(time - lastSeen.current) > HOLD_S) {
@@ -93,7 +96,7 @@ export default function RecordedFollowFrame({
     }, TICK_MS);
 
     return () => clearInterval(interval);
-  }, [data, enabled, getTime]);
+  }, [data, enabled, getTime, onlyIds]);
 
   // only the video is zoomed, so the player's controls stay in place
   return (

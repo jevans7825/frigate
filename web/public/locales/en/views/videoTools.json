@@ -20,7 +20,7 @@
   },
   "enhance": {
     "title": "Enhance frame",
-    "description": "Drag on the picture to choose an area, then enhance it. This sharpens and enlarges what the camera recorded; it can't add detail that isn't there.",
+    "description": "Drag on the picture to choose an area, then enhance it. Without AI upscale, this only sharpens and enlarges what the camera recorded.",
     "original": "Original",
     "enhanced": "Enhanced",
     "scale": "Enlarge",
@@ -28,11 +28,26 @@
     "contrast": "Lift contrast",
     "sharpen": "Sharpen",
     "stack": "Stack frames",
-    "stackHint": "Combines frames from about two seconds around this moment. Best for still things like a parked car.",
+    "stackHint": "Combines frames from about two seconds around this moment, following the subject if it moves. Blurry frames are left out.",
+    "straighten": "Straighten",
+    "straightenHint": "Levels a tilted plate or sign so it reads straight across.",
+    "ai": "AI upscale",
+    "aiHint": "Uses an AI model to enlarge the picture. It looks sharper, but the model can invent detail that wasn't recorded.",
     "clearArea": "Use whole frame",
     "run": "Enhance",
     "download": "Download",
-    "failed": "Couldn't enhance this frame"
+    "failed": "Couldn't enhance this frame",
+    "combined": "Combined {{used}} of {{total}} frames",
+    "aiResult": "AI upscaled: some detail may be invented by the model. Don't rely on it as evidence.",
+    "read": {
+      "run": "Read plate",
+      "title": "Most likely readings",
+      "confidence": "{{percent}}% sure",
+      "noText": "No text found in this area. Try a tighter box around the plate.",
+      "lprOff": "Reading plates needs license plate recognition turned on in Frigate.",
+      "busy": "The plate reader is busy. Try again in a moment.",
+      "failed": "Couldn't read this area"
+    }
   },
   "share": {
     "title": "Share a clip link",
@@ -86,7 +101,8 @@
     "moveLater": "Move {{camera}} later",
     "follow": "Follow a person on {{camera}} (virtual PTZ)",
     "jumpTo": "Jump to",
-    "back": "Back"
+    "back": "Back",
+    "journey": "Following {{name}}:"
   },
   "audio": {
     "documentTitle": "Audio review - Frigate",

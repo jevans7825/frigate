@@ -241,4 +241,10 @@ class LicensePlatePostProcessor(LicensePlateProcessingMixin, PostProcessorApi): 
                 "success": True,
             }
 
+        if topic == EmbeddingsRequestEnum.read_text.value:
+            # fork: the Enhance dialog's plate reader
+            from frigate.video_tools.plate_reader import handle_read_text
+
+            return handle_read_text(self, request_data)
+
         return None

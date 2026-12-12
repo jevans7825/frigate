@@ -41,6 +41,7 @@ const MultiView = lazy(() => import("@/pages/MultiView"));
 const AudioReview = lazy(() => import("@/pages/AudioReview"));
 const Highlights = lazy(() => import("@/pages/Highlights"));
 const Insights = lazy(() => import("@/pages/Insights"));
+const PropertyMap = lazy(() => import("@/pages/PropertyMap"));
 
 function App() {
   const { data: config } = useSWR<FrigateConfig>("config", {
@@ -170,6 +171,7 @@ function DefaultAppView() {
               <Route path="/audio" element={<AudioReview />} />
               <Route path="/highlights" element={<Highlights />} />
               <Route path="/insights" element={<Insights />} />
+              <Route path="/map" element={<PropertyMap />} />
             </Route>
             <Route element={<ProtectedRoute requiredRoles={["admin"]} />}>
               <Route path="/system" element={<System />} />

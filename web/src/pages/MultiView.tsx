@@ -3,7 +3,12 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import useSWR from "swr";
 import { IoMdArrowRoundBack } from "react-icons/io";
-import { LuChevronLeft, LuChevronRight, LuGripVertical } from "react-icons/lu";
+import {
+  LuArrowRight,
+  LuChevronLeft,
+  LuChevronRight,
+  LuGripVertical,
+} from "react-icons/lu";
 import { TbFocusCentered } from "react-icons/tb";
 import RecordedFollowFrame from "@/components/smart-detection/RecordedFollowFrame";
 import DynamicVideoPlayer from "@/components/player/dynamic/DynamicVideoPlayer";
@@ -16,6 +21,8 @@ import { useCameraPreviews } from "@/hooks/use-camera-previews";
 import { cn } from "@/lib/utils";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { TimeRange } from "@/types/timeline";
+import { Journey } from "@/types/propertyMap";
+import { getTranslatedLabel } from "@/utils/i18n";
 import { useToolTime } from "@/components/video-tools/useToolTime";
 
 const HOUR = 3600;
@@ -54,6 +61,8 @@ function toLocalInput(timestamp: number) {
  * Query parameters:
  *   cameras  comma separated camera names (default: every camera)
  *   t        start time as a unix timestamp (default: five minutes ago)
+ *   journey  a tracked object id; plays that object's cross-camera journey,
+ *            following it on each camera and spotlighting where it is
  */
 export default function MultiView() {
   const { t } = useTranslation(["views/videoTools", "common"]);
@@ -83,11 +92,24 @@ export default function MultiView() {
     [allowedCameras, config],
   );
 
+  // fork addition: a journey followed across cameras
+  const journeyId = searchParams.get("journey");
+  const { data: journey } = useSWR<Journey>(
+    journeyId ? `property-map/journeys/${journeyId}` : null,
+    { revalidateOnFocus: false },
+  );
+  const journeyIds = useMemo(
+    () => journey?.segments.map((segment) => segment.event_id),
+    [journey],
+  );
+
   const cameras = useMemo(() => {
-    const requested = searchParams.get("cameras")?.split(",") ?? savedCameras();
+    const requested =
+      searchParams.get("cameras")?.split(",") ??
+      (journey ? [...new Set(journey.cameras)] : savedCameras());
     const valid = requested.filter((name) => recordingCameras.includes(name));
     return valid.length ? valid : recordingCameras.slice(0, 4);
-  }, [recordingCameras, searchParams]);
+  }, [journey, recordingCameras, searchParams]);
 
   const initialTime = useMemo(() => {
     const value = Number(searchParams.get("t"));
@@ -161,6 +183,24 @@ export default function MultiView() {
 
   // cameras whose video follows a person (virtual PTZ)
   const [following, setFollowing] = useState<string[]>([]);
+
+  // a journey is followed on every camera it crosses
+  useEffect(() => {
+    if (journey) {
+      setFollowing([...new Set(journey.cameras)]);
+    }
+  }, [journey]);
+
+  // the camera the journey is on at the current time, with a little slack
+  // either side so the spotlight doesn't flicker between cameras
+  const journeyCamera = useMemo(() => {
+    const segment = journey?.segments.find(
+      (s) =>
+        currentTime >= s.start_time - 1 &&
+        currentTime <= (s.end_time ?? Date.now() / 1000) + 1,
+    );
+    return segment?.camera;
+  }, [currentTime, journey]);
   const toggleFollow = useCallback(
     (name: string) =>
       setFollowing((current) =>
@@ -271,6 +311,37 @@ export default function MultiView() {
             />
           </div>
         </div>
+        {journey && (
+          <div
+            className="flex flex-wrap items-center gap-1"
+            data-testid="multiview-journey"
+          >
+            <span className="mr-1 text-sm text-muted-foreground">
+              {t("multiview.journey", {
+                name:
+                  journey.names.join(", ") || getTranslatedLabel(journey.label),
+              })}
+            </span>
+            {journey.segments.map((segment, index) => (
+              <span key={segment.event_id} className="flex items-center gap-1">
+                {index > 0 && (
+                  <LuArrowRight className="size-3 text-muted-foreground" />
+                )}
+                <Button
+                  size="sm"
+                  variant={
+                    segment.camera === journeyCamera ? "select" : "default"
+                  }
+                  onClick={() => jumpTo(segment.start_time - 2)}
+                >
+                  {segment.camera.replaceAll("_", " ")}
+                  {" · "}
+                  {formatTime(segment.start_time, "time")}
+                </Button>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-1">
           <span className="mr-1 text-sm text-muted-foreground">
             {t("multiview.cameras")}
@@ -315,7 +386,14 @@ export default function MultiView() {
                     dragging !== index &&
                     "ring-4 ring-primary/60",
                   dragging === index && "opacity-50",
+                  name === journeyCamera && "ring-4 ring-green-500",
                 )}
+                style={
+                  // the journey's camera moves to the front, full width
+                  journey && name === journeyCamera
+                    ? { order: -1, gridColumn: "1 / -1" }
+                    : undefined
+                }
                 onDragOver={(e) => {
                   if (dragging !== undefined) {
                     e.preventDefault();
@@ -410,6 +488,7 @@ export default function MultiView() {
                   enabled={following.includes(name)}
                   timeRange={chunk}
                   getTime={getTimes[name]}
+                  onlyIds={journeyIds}
                 >
                   <DynamicVideoPlayer
                     camera={name}

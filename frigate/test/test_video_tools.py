@@ -18,12 +18,18 @@ from frigate.video_tools.clips import (
 from frigate.video_tools.enhance import (
     EnhanceOptions,
     align_to,
+    combine,
     crop_relative,
     enhance,
+    enhance_frames,
     output_scale,
+    track_subject,
 )
 from frigate.video_tools.highlights import ReelRequest, plan_windows
+from frigate.video_tools.plate_reader import encode_images, handle_read_text, vote
 from frigate.video_tools.share import is_valid_token, new_token
+from frigate.video_tools.straighten import find_outline, straighten, tilt_angle
+from frigate.video_tools.upscaler import ai_available, ai_upscale
 
 
 class Segment:
@@ -186,6 +192,196 @@ class TestEnhance(unittest.TestCase):
         rng = np.random.default_rng(5)
         other = rng.integers(0, 255, (60, 80, 3)).astype(np.uint8)
         self.assertIsNone(align_to(self._textured(), other))
+
+
+class TestMovingSubjects(unittest.TestCase):
+    """Stacking that follows a subject across the frame."""
+
+    def _subject(self) -> np.ndarray:
+        rng = np.random.default_rng(3)
+        texture = rng.integers(0, 255, (8, 12, 3)).astype(np.uint8)
+        return cv2.resize(texture, (48, 32), interpolation=cv2.INTER_CUBIC)
+
+    def _scene(self, x: int, noise_seed: int) -> np.ndarray:
+        frame = np.full((120, 240, 3), 90, dtype=np.uint8)
+        frame[40:72, x : x + 48] = self._subject()
+        rng = np.random.default_rng(noise_seed)
+        noisy = frame.astype(np.int16) + rng.integers(-25, 25, frame.shape)
+        return np.clip(noisy, 0, 255).astype(np.uint8)
+
+    def _frames(self) -> list[np.ndarray]:
+        # the reference at x=100, then eight frames moving right 6 px each
+        others = [self._scene(76 + 6 * i, 10 + i) for i in range(8)]
+        return [self._scene(100, 1)] + others
+
+    def test_follows_a_moving_subject(self):
+        opts = EnhanceOptions(x=100 / 240, y=40 / 120, w=48 / 240, h=32 / 120)
+        crops = track_subject(self._frames(), opts)
+        self.assertEqual(len(crops), 9)
+        clean = self._subject().astype(int)
+
+        for crop in crops:
+            self.assertLess(np.abs(crop.astype(int) - clean).mean(), 20)
+
+    def test_stacking_a_moving_subject_removes_noise(self):
+        opts = EnhanceOptions(
+            x=100 / 240,
+            y=40 / 120,
+            w=48 / 240,
+            h=32 / 120,
+            scale=1,
+            denoise=False,
+            sharpen=0,
+            contrast=False,
+            stack=9,
+        )
+        frames = self._frames()
+        clean = self._subject().astype(int)
+        single = enhance(frames[:1], opts).astype(int)
+        result = enhance_frames(frames, opts)
+        self.assertGreaterEqual(result.used, 6)
+        self.assertEqual(result.total, 9)
+        inner = (slice(3, -3), slice(3, -3))
+        self.assertLess(
+            np.abs(result.image.astype(int) - clean)[inner].mean(),
+            np.abs(single - clean)[inner].mean() * 0.6,
+        )
+
+    def test_stops_following_when_the_subject_leaves(self):
+        frames = self._frames()
+        # the last four frames show only the empty road
+        empty = np.full((120, 240, 3), 90, dtype=np.uint8)
+        frames = frames[:5] + [empty] * 4
+        opts = EnhanceOptions(x=100 / 240, y=40 / 120, w=48 / 240, h=32 / 120)
+        self.assertEqual(len(track_subject(frames, opts)), 5)
+
+    def test_whole_frame_stays_put(self):
+        frames = self._frames()
+        crops = track_subject(frames, EnhanceOptions())
+        self.assertEqual(len(crops), len(frames))
+        self.assertTrue(all(c.shape == frames[0].shape for c in crops))
+
+    def test_blurry_frames_are_left_out(self):
+        rng = np.random.default_rng(4)
+        texture = rng.integers(0, 255, (30, 40, 3)).astype(np.uint8)
+        sharp = cv2.resize(texture, (160, 120), interpolation=cv2.INTER_NEAREST)
+        blurred = cv2.GaussianBlur(sharp, (0, 0), 4)
+        frames = [sharp, sharp, sharp, sharp, blurred, blurred]
+        result = enhance_frames(
+            frames,
+            EnhanceOptions(scale=1, denoise=False, sharpen=0, contrast=False),
+        )
+        self.assertEqual(result.used, 4)
+
+    def test_combine_ignores_a_one_frame_outlier(self):
+        base = np.full((10, 10, 3), 100, dtype=np.uint8)
+        flare = np.full((10, 10, 3), 255, dtype=np.uint8)
+        result = combine([base, base, base, base, flare])
+        self.assertTrue(np.all(np.abs(result.astype(int) - 100) <= 1))
+
+    def test_align_handles_a_small_zoom(self):
+        rng = np.random.default_rng(6)
+        texture = rng.integers(0, 255, (20, 26, 3)).astype(np.uint8)
+        clean = cv2.resize(texture, (104, 80), interpolation=cv2.INTER_CUBIC)
+        matrix = cv2.getRotationMatrix2D((52, 40), 0, 1.05)
+        zoomed = cv2.warpAffine(clean, matrix, (104, 80), borderMode=cv2.BORDER_REFLECT)
+        aligned = align_to(clean, zoomed)
+        self.assertIsNotNone(aligned)
+        inner = (slice(10, -10), slice(10, -10))
+        self.assertLess(
+            np.abs(aligned[inner].astype(int) - clean[inner].astype(int)).mean(),
+            np.abs(zoomed[inner].astype(int) - clean[inner].astype(int)).mean() / 3,
+        )
+
+
+class TestStraighten(unittest.TestCase):
+    def _plate(self) -> np.ndarray:
+        plate = np.full((60, 200, 3), 240, dtype=np.uint8)
+        cv2.putText(
+            plate, "ABC123", (12, 45), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (20, 20, 20), 4
+        )
+        return plate
+
+    def test_warps_a_slanted_outline_flat(self):
+        plate = self._plate()
+        canvas = np.full((200, 320, 3), 60, dtype=np.uint8)
+        corners = np.float32([[0, 0], [199, 0], [199, 59], [0, 59]])
+        slanted = np.float32([[60, 50], [250, 80], [250, 150], [60, 130]])
+        matrix = cv2.getPerspectiveTransform(corners, slanted)
+        cv2.warpPerspective(
+            plate, matrix, (320, 200), canvas, borderMode=cv2.BORDER_TRANSPARENT
+        )
+        self.assertIsNotNone(find_outline(canvas))
+        flat = straighten(canvas)
+        # a flat plate is wide and short, and no longer the canvas size
+        self.assertGreater(flat.shape[1] / flat.shape[0], 2.0)
+
+    def test_measures_and_undoes_a_tilt(self):
+        canvas = np.full((200, 400, 3), 240, dtype=np.uint8)
+        cv2.line(canvas, (20, 60), (380, 60), (0, 0, 0), 3)
+        cv2.line(canvas, (20, 140), (380, 140), (0, 0, 0), 3)
+        turn = cv2.getRotationMatrix2D((200, 100), 8, 1.0)
+        tilted = cv2.warpAffine(
+            canvas, turn, (400, 200), borderMode=cv2.BORDER_REPLICATE
+        )
+        angle = tilt_angle(tilted)
+        self.assertIsNotNone(angle)
+        self.assertAlmostEqual(abs(angle), 8, delta=1.5)
+        self.assertLess(abs(tilt_angle(straighten(tilted)) or 0.0), 1.5)
+
+    def test_level_picture_is_left_alone(self):
+        canvas = np.full((100, 300, 3), 200, dtype=np.uint8)
+        cv2.line(canvas, (10, 50), (290, 50), (0, 0, 0), 3)
+        self.assertIs(straighten(canvas), canvas)
+
+
+class TestPlateVote(unittest.TestCase):
+    def test_majority_wins(self):
+        candidates = vote([("ABC123", 0.9), ("abc 123", 0.8), ("A8C123", 0.7)])
+        self.assertEqual(candidates[0].text, "ABC123")
+        self.assertEqual(candidates[0].votes, 2)
+        self.assertAlmostEqual(candidates[0].confidence, 1.7 / 2.4, places=3)
+
+    def test_letter_by_letter_finds_a_text_no_frame_read_whole(self):
+        reads = [("A8C123", 0.8), ("ABC1Z3", 0.8), ("ABG123", 0.8)]
+        self.assertEqual(vote(reads)[0].text, "ABC123")
+
+    def test_reader_keeps_the_biggest_text_of_each_image(self):
+        processor = unittest.mock.MagicMock()
+        processor.config.cameras = {"front": object()}
+        processor._process_license_plate.side_effect = [
+            (["XY", "ABC123"], [[0.5, 0.5], [0.9, 0.7]], [10, 400]),
+            ([], [], []),
+        ]
+        image = np.full((40, 120, 3), 200, dtype=np.uint8)
+        response = handle_read_text(
+            processor, {"camera": "front", "images": encode_images([image, image])}
+        )
+        self.assertEqual(response["reads"], [("ABC123", 0.8)])
+
+    def test_reader_rejects_unknown_cameras(self):
+        processor = unittest.mock.MagicMock()
+        processor.config.cameras = {}
+        self.assertFalse(handle_read_text(processor, {"camera": "x"})["success"])
+
+    def test_no_reads(self):
+        self.assertEqual(vote([]), [])
+        self.assertEqual(vote([("--", 0.5)]), [])
+
+
+@unittest.skipUnless(ai_available(), "the AI model is not installed")
+class TestAiUpscale(unittest.TestCase):
+    def test_upscales_four_times(self):
+        image = np.full((20, 30, 3), 128, dtype=np.uint8)
+        result = ai_upscale(image)
+        self.assertIsNotNone(result)
+        self.assertEqual(result.shape, (80, 120, 3))
+
+    def test_enhance_marks_ai_results(self):
+        frame = np.full((60, 80, 3), 128, dtype=np.uint8)
+        result = enhance_frames([frame], EnhanceOptions(scale=2, ai=True))
+        self.assertTrue(result.ai)
+        self.assertEqual(result.image.shape, (120, 160, 3))
 
 
 class TestTokens(unittest.TestCase):

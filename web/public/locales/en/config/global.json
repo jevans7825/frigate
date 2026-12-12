@@ -1712,6 +1712,58 @@
       "description": "Devices, such as 'edgetpu:usb', that more than one model may list. One detection process holds every model on the device and runs each camera's frames through that camera's model."
     }
   },
+  "property_map": {
+    "label": "Property map",
+    "description": "Cross-camera tracking and the sound locator, which use the camera layout drawn on the property map.",
+    "cross_camera": {
+      "label": "Cross-camera tracking",
+      "description": "Follow a person from one camera to the next.",
+      "enabled": {
+        "label": "Cross-camera tracking",
+        "description": "Link an object that leaves one camera to the same kind of object showing up on another, so it can be followed across cameras."
+      },
+      "labels": {
+        "label": "Labels to track",
+        "description": "Object labels followed from camera to camera."
+      },
+      "max_gap": {
+        "label": "Longest gap",
+        "description": "Seconds an object may be out of view between two cameras and still be linked."
+      },
+      "max_speed": {
+        "label": "Fastest speed",
+        "description": "Fastest believable speed in meters per second between cameras. Used only when the map has a scale."
+      },
+      "min_score": {
+        "label": "Lowest link score",
+        "description": "Links scored below this, from 0 to 1, are not made."
+      },
+      "retain_days": {
+        "label": "Days of history",
+        "description": "Days of cross-camera links to keep."
+      }
+    },
+    "sound_locator": {
+      "label": "Sound locator",
+      "description": "Show where on the property a sound came from.",
+      "enabled": {
+        "label": "Sound locator",
+        "description": "Place each sound the cameras hear on the property map, from how loud it was at each camera."
+      },
+      "window": {
+        "label": "Listening window",
+        "description": "Seconds around a sound in which other cameras' loudness is compared."
+      },
+      "merge_gap": {
+        "label": "Merge gap",
+        "description": "Repeats of the same sound closer together than this many seconds count as one sound."
+      },
+      "retain_days": {
+        "label": "Days of history",
+        "description": "Days of located sounds to keep."
+      }
+    }
+  },
   "camera_groups": {
     "label": "Camera groups",
     "description": "Configuration for named camera groups used to organize cameras in the UI.",

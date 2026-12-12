@@ -3,6 +3,7 @@ import { TriggerAction, TriggerType } from "./trigger";
 import { LivePlayerMode } from "./live";
 import { VideoToolsConfig } from "./videoTools";
 import { SmartDetectionConfig } from "./smartDetection";
+import { PropertyMapConfig } from "./propertyMap";
 
 export interface UiConfig {
   timezone?: string;
@@ -458,6 +459,7 @@ export interface FrigateConfig {
   // fork addition
   video_tools?: VideoToolsConfig;
   smart_detection?: SmartDetectionConfig;
+  property_map?: PropertyMapConfig;
 
   audio: {
     enabled: boolean;
