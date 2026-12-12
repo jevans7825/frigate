@@ -587,7 +587,8 @@ class WebPushClient(Communicator):
         self.check_registrations()
 
         text: str = payload.get("message") or payload.get("reasoning", "")
-        title = f"{camera_name}: Monitoring Alert"
+        # household alerts (offline, tamper, mail, bins) bring their own title
+        title = payload.get("title") or f"{camera_name}: Monitoring Alert"
         message = (text[:197] + "...") if len(text) > 200 else text
 
         logger.debug(f"Sending camera monitoring push notification for {camera_name}")
@@ -606,6 +607,8 @@ class WebPushClient(Communicator):
                 payload=payload,
                 title=title,
                 message=message,
+                direct_url=payload.get("direct_url", ""),
+                image=payload.get("image", ""),
             )
 
         self.cleanup_registrations()

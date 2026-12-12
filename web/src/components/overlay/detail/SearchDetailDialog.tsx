@@ -17,6 +17,7 @@ import {
 import axios from "axios";
 import { toast } from "sonner";
 import { Textarea } from "../../ui/textarea";
+import EventNotesSection from "./EventNotesSection";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import useOptimisticState from "@/hooks/use-optimistic-state";
@@ -1778,6 +1779,11 @@ function ObjectDetailsTab({
             </div>
           </div>
         )}
+
+        <EventNotesSection
+          eventId={search.id}
+          setInputFocused={setInputFocused}
+        />
 
         <TextEntryDialog
           open={isSubLabelDialogOpen}

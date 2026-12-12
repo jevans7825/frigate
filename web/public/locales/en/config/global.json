@@ -1400,6 +1400,138 @@
       "description": "Time in seconds after which an unseen plate is expired from the tracker (for dedicated LPR cameras only)."
     }
   },
+  "household": {
+    "label": "Household",
+    "description": "Household helpers: camera offline and tamper alerts, mail's here, and bin night reminders.",
+    "camera_offline": {
+      "label": "Camera offline alerts",
+      "description": "Alerts when a camera stops sending video.",
+      "enabled": {
+        "label": "Enable camera offline alerts",
+        "description": "Raise a notice, MQTT state, and push notification when a camera stops sending frames."
+      },
+      "timeout": {
+        "label": "Offline timeout",
+        "description": "Seconds a camera must send no frames before it is reported offline."
+      },
+      "cameras": {
+        "label": "Cameras",
+        "description": "Cameras to watch. Leave empty to watch every enabled camera."
+      }
+    },
+    "tamper": {
+      "label": "Tamper alerts",
+      "description": "Alerts when a camera is covered, moved, or out of focus.",
+      "enabled": {
+        "label": "Enable tamper alerts",
+        "description": "Alert when a camera looks covered, has been moved, or is out of focus."
+      },
+      "cameras": {
+        "label": "Cameras",
+        "description": "Cameras to check. Leave empty to check every enabled camera."
+      },
+      "check_interval": {
+        "label": "Check interval",
+        "description": "Seconds between tamper checks for each camera."
+      },
+      "confirm_checks": {
+        "label": "Confirm checks",
+        "description": "Consecutive failed checks needed before an alert, so a passing truck or headlights do not trigger one."
+      },
+      "covered_threshold": {
+        "label": "Covered threshold",
+        "description": "A frame whose brightness spread (standard deviation, 0 to 255) is below this looks covered or blacked out."
+      },
+      "moved_threshold": {
+        "label": "Moved threshold",
+        "description": "Edge similarity to the reference view (0 to 1) below which the camera looks moved."
+      },
+      "blur_ratio": {
+        "label": "Blur ratio",
+        "description": "Sharpness compared to the reference view below which the camera looks out of focus."
+      },
+      "reference_age": {
+        "label": "Reference age",
+        "description": "Hours after which a healthy view replaces the stored reference, so slow changes like seasons and lighting do not cause alerts."
+      }
+    },
+    "mail": {
+      "label": "Mail alerts",
+      "description": "Mail's here alert when someone reaches the letterbox.",
+      "enabled": {
+        "label": "Enable mail alerts",
+        "description": "Notify when someone reaches the letterbox zone."
+      },
+      "camera": {
+        "label": "Camera",
+        "description": "Camera that can see the letterbox."
+      },
+      "zone": {
+        "label": "Letterbox zone",
+        "description": "Zone on that camera drawn around the letterbox."
+      },
+      "labels": {
+        "label": "Labels",
+        "description": "Object labels that count as a delivery, such as person or a courier logo label."
+      },
+      "min_time": {
+        "label": "Minimum time",
+        "description": "Seconds an object must stay in the zone before it counts as a delivery."
+      },
+      "cooldown": {
+        "label": "Cooldown",
+        "description": "Seconds after a delivery before another one can be reported."
+      },
+      "ignore_labels_with_sub_label": {
+        "label": "Ignore recognized people",
+        "description": "Recognized names (sub labels) that never count as a delivery, such as household members."
+      }
+    },
+    "bin_night": {
+      "label": "Bin night",
+      "description": "Reminders to put the bins out.",
+      "enabled": {
+        "label": "Enable bin night reminders",
+        "description": "Remind the household the evening before bins are collected."
+      },
+      "camera": {
+        "label": "Camera",
+        "description": "Camera that can see the kerb. Reminders go to people with notifications on for it, with its snapshot."
+      },
+      "reminder_time": {
+        "label": "Reminder time",
+        "description": "Time on the evening before collection to send the reminder, HH:MM."
+      },
+      "repeat_minutes": {
+        "label": "Repeat",
+        "description": "Minutes between repeat reminders until marked done; 0 sends one reminder."
+      },
+      "repeat_until": {
+        "label": "Repeat until",
+        "description": "Last time on bin night to repeat the reminder, HH:MM."
+      },
+      "bins": {
+        "label": "Bins",
+        "description": "Bins and their collection schedule.",
+        "name": {
+          "label": "Bin name",
+          "description": "Name shown in the reminder, such as Recycling."
+        },
+        "weekday": {
+          "label": "Collection day",
+          "description": "Day of the week the bin is collected."
+        },
+        "every_weeks": {
+          "label": "Every N weeks",
+          "description": "Collect every this many weeks. Use 2 for fortnightly."
+        },
+        "start_date": {
+          "label": "First collection",
+          "description": "A known collection date, needed when every_weeks is more than 1 to know which week is on."
+        }
+      }
+    }
+  },
   "camera_groups": {
     "label": "Camera groups",
     "description": "Configuration for named camera groups used to organize cameras in the UI.",

@@ -91,6 +91,11 @@ _KINDS = (
         batch_repeats=True,
         keep_latest=100,
     ),
+    # household helpers; resolved when the camera recovers
+    NoticeKind(
+        "camera_offline", NoticeSeverity.error, "camera", link="/system#cameras"
+    ),
+    NoticeKind("camera_tamper", NoticeSeverity.warning, "camera"),
     # one row per release, so muting it lasts until the next release
     NoticeKind(
         "update_available",

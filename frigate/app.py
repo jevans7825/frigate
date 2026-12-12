@@ -55,11 +55,14 @@ from frigate.embeddings import EmbeddingProcess, EmbeddingsContext
 from frigate.events.audio import AudioProcessor
 from frigate.events.cleanup import EventCleanup
 from frigate.events.maintainer import EventProcessor
+from frigate.household import set_monitor
+from frigate.household.monitor import HouseholdMonitor, TrackedObjectFrameSource
 from frigate.jobs.export import reap_stale_exports
 from frigate.jobs.motion_search import stop_all_motion_search_jobs
 from frigate.log import _stop_logging
 from frigate.models import (
     Event,
+    EventNote,
     Export,
     Notice,
     NoticeStats,
@@ -292,6 +295,7 @@ class FrigateApp:
         )
         models = [
             Event,
+            EventNote,
             Export,
             Notice,
             NoticeStats,
@@ -524,6 +528,17 @@ class FrigateApp:
         )
         self.stats_emitter.start()
 
+    def start_household_monitor(self) -> None:
+        self.household_monitor = HouseholdMonitor(
+            self.config,
+            self.camera_metrics,
+            TrackedObjectFrameSource(self.detected_frames_processor),
+            self.dispatcher,
+            self.stop_event,
+        )
+        set_monitor(self.household_monitor)
+        self.household_monitor.start()
+
     def start_watchdog(self) -> None:
         self.frigate_watchdog = FrigateWatchdog(self.detectors, self.stop_event)
 
@@ -679,6 +694,7 @@ class FrigateApp:
         self.start_event_processor()
         self.start_event_cleanup()
         self.start_record_cleanup()
+        self.start_household_monitor()
         self.start_watchdog()
 
         # publish for the recording/review/embeddings processes, which start

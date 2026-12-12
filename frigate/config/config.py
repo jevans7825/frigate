@@ -72,6 +72,7 @@ from .classification import (
 )
 from .database import DatabaseConfig
 from .env import EnvVars, reload_sources
+from .household import HouseholdConfig
 from .logger import LoggerConfig
 from .mqtt import MqttConfig
 from .network import NetworkingConfig
@@ -703,6 +704,12 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=LicensePlateRecognitionConfig,
         title="License Plate Recognition",
         description="License plate recognition settings including detection thresholds, formatting, and known plates.",
+    )
+
+    household: HouseholdConfig = Field(
+        default_factory=HouseholdConfig,
+        title="Household",
+        description="Household helpers: camera offline and tamper alerts, mail's here, and bin night reminders.",
     )
 
     camera_groups: dict[str, CameraGroupConfig] = Field(
