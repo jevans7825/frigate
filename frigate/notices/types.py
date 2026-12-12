@@ -88,6 +88,16 @@ _KINDS = (
         batch_repeats=True,
         keep_latest=100,
     ),
+    # household helpers; resolved when the camera recovers
+    # fork-only kinds, so they stay out of upstream's usage statistics
+    NoticeKind(
+        "camera_offline",
+        NoticeSeverity.error,
+        "camera",
+        link="/system#cameras",
+        reportable=False,
+    ),
+    NoticeKind("camera_tamper", NoticeSeverity.warning, "camera", reportable=False),
     # one row per release, so muting it lasts until the next release
     NoticeKind(
         "update_available",

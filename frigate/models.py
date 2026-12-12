@@ -212,3 +212,14 @@ class NoticeStats(Model):
     reported_occurrences = IntegerField(default=0)
     reported_acknowledgements = IntegerField(default=0)
     reported_mutes = IntegerField(default=0)
+
+
+class EventNote(Model):
+    """A person's notes and tags for a tracked object (fork addition)."""
+
+    event_id = CharField(null=False, primary_key=True, max_length=30)
+    camera = CharField(index=True, max_length=20)
+    notes = TextField(default="")
+    tags = JSONField(default=list)
+    updated_by = CharField(max_length=100, null=True)
+    updated_at = DateTimeField()

@@ -23,6 +23,7 @@ from frigate.api import (
     event,
     export,
     hardware,
+    household,
     media,
     motion_search,
     notices,
@@ -156,6 +157,9 @@ def create_fastapi_app(
     app.include_router(export.router)
     app.include_router(hardware.router)
     app.include_router(notices.router)
+    app.include_router(household.router)
+    # before the events router, so /events/notes is not read as an event id
+    app.include_router(household.notes_router)
     app.include_router(event.router)
     app.include_router(media.router)
     app.include_router(motion_search.router)

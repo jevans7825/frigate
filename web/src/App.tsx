@@ -1,5 +1,5 @@
 import Providers from "@/context/providers";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import Wrapper from "@/components/Wrapper";
 import Sidebar from "@/components/navigation/Sidebar";
 import CommandMenu from "@/components/menu/CommandMenu";
@@ -36,6 +36,7 @@ const Logs = lazy(() => import("@/pages/Logs"));
 const AccessDenied = lazy(() => import("@/pages/AccessDenied"));
 const Replay = lazy(() => import("@/pages/Replay"));
 const SetupWizard = lazy(() => import("@/pages/SetupWizard"));
+const Wall = lazy(() => import("@/pages/Wall"));
 
 function App() {
   const { data: config } = useSWR<FrigateConfig>("config", {
@@ -63,6 +64,7 @@ function DefaultAppView() {
   const [showWizard, setShowWizard] = useState<boolean>();
   const { auth } = useContext(AuthContext);
   const isAdmin = useIsAdmin();
+  const location = useLocation();
 
   useEffect(() => {
     // every step writes through admin only endpoints, and the role isn't
@@ -88,6 +90,25 @@ function DefaultAppView() {
     return (
       <div className="size-full overflow-hidden">
         <ActivityIndicator className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />
+      </div>
+    );
+  }
+
+  // the wall display fills the screen, so it has no sidebar or status bar
+  if (location.pathname === "/wall") {
+    return (
+      <div className="size-full overflow-hidden">
+        <LazyPage
+          fallback={
+            <ActivityIndicator className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />
+          }
+        >
+          <Routes>
+            <Route element={<ProtectedRoute requiredRoles={mainRouteRoles} />}>
+              <Route path="/wall" element={<Wall />} />
+            </Route>
+          </Routes>
+        </LazyPage>
       </div>
     );
   }

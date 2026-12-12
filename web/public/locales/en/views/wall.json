@@ -1,0 +1,16 @@
+{
+  "documentTitle": "Wall display - Frigate",
+  "noCameras": "No cameras to show",
+  "exit": "Exit",
+  "fullscreen": "Full screen",
+  "exitFullscreen": "Exit full screen",
+  "actionFailed": "That didn't work, try again",
+  "mail": {
+    "delivered": "Mail's here (arrived {{time}})",
+    "collected": "Collected"
+  },
+  "bins": {
+    "due": "Bin night: {{bins}} out tonight",
+    "out": "They're out"
+  }
+}
