@@ -68,6 +68,7 @@ class SmartFrameSource(TrackedObjectFrameSource):
                     "box": [int(v) for v in obj.obj_data.get("box", (0, 0, 0, 0))],
                     "stationary": not obj.active,
                     "score": float(obj.obj_data.get("score", 0.0)),
+                    "frame_time": float(obj.obj_data.get("frame_time", 0.0)),
                 }
                 for object_id, obj in state.tracked_objects.items()
             ]

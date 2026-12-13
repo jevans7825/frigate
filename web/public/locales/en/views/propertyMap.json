@@ -63,7 +63,8 @@
       "overlap": "seen by both cameras",
       "quick": "quick hand over",
       "only_candidate": "only match",
-      "ambiguous": "another match was close"
+      "ambiguous": "another match was close",
+      "same_camera": "picked up again on this camera"
     }
   },
   "sounds": {
