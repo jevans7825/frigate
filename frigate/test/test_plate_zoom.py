@@ -568,6 +568,38 @@ class TestController(unittest.TestCase):
         self.assertEqual(PlateZoom.select().count(), 0)
         self.assertFalse(os.path.exists(row.snapshot))
 
+    def test_learns_aim_first_on_a_camera_that_needs_it(self):
+        learned: list[str] = []
+
+        def calibrate(camera, preset, grab, stop_event):
+            learned.append(preset)
+            self.driver.calls.append(("calibrate",))
+            return True
+
+        self.driver.needs_calibration = (  # type: ignore[attr-defined]
+            lambda camera, aim=True: not learned
+        )
+        self.driver.calibrate = calibrate  # type: ignore[attr-defined]
+        self.park()
+
+        # calibration, then home, and no close-up on that look
+        self.assertEqual(learned, ["home"])
+        self.assertEqual(
+            [c[0] for c in self.driver.calls], ["calibrate", "preset", "stopped"]
+        )
+        self.assertEqual(self.controller.states["front"].last_skip, "calibrating")
+        self.assertEqual(self.controller.states["front"].state, "idle")
+
+        # the car is still there on the next look, so it gets its close-up
+        self.step(1)
+        self.assertIn("relative", [c[0] for c in self.driver.calls])
+
+    def test_calibration_request_needs_a_driver_that_calibrates(self):
+        self.assertEqual(self.controller.request_calibration("front"), "not_needed")
+        self.assertEqual(
+            self.controller.request_calibration("nowhere"), "not_configured"
+        )
+
 
 class TestPtzDriver(unittest.TestCase):
     def test_failed_onvif_setup_is_not_retried_every_loop(self):
@@ -685,6 +717,209 @@ class TestReolinkDriver(unittest.TestCase):
 
         self.assertIsInstance(controller._driver("front"), ReolinkDriver)
         self.assertEqual(controller._preset("front"), "driveway")
+
+
+def _scene() -> np.ndarray:
+    """A textured street to point a pretend camera at."""
+    rng = np.random.default_rng(7)
+    noise = rng.integers(0, 255, (300, 500), dtype=np.uint8)
+    big = np.kron(noise, np.ones((4, 4), dtype=np.uint8))
+    import cv2
+
+    return cv2.GaussianBlur(big, (0, 0), 2)
+
+
+class SimulatedReolink(FakeReolinkClient):
+    """A camera that pans and tilts over a scene, with no position reports.
+
+    Moves are timed with the patched sleep: each one shifts the view by its
+    speed for the sleep's length, less a start lag.
+    """
+
+    VIEW_W = 640
+    VIEW_H = 360
+    # view offset change in scene pixels per second; the pan also tilts a
+    # little, like a camera mounted at an angle
+    SPEEDS = {
+        "Left": (-90.0, 6.0),
+        "Right": (90.0, -6.0),
+        "Up": (0.0, -60.0),
+        "Down": (0.0, 60.0),
+    }
+    LAG = 0.15
+
+    def __init__(self, home: tuple[float, float] = (680.0, 420.0)) -> None:
+        super().__init__()
+        self.scene = _scene()
+        self.home = home
+        self.view = list(home)
+        self.moving: str | None = None
+
+    def call(self, cmd, param, action=0):
+        if cmd == "PtzCtrl":
+            self.sent.append((cmd, param))
+            op = param["op"]
+
+            if op == "ToPos":
+                self.view = list(self.home)
+            elif op == "Stop":
+                self.moving = None
+            else:
+                self.moving = op
+
+            return {}
+
+        return super().call(cmd, param, action)
+
+    def sleep(self, seconds: float) -> None:
+        if self.moving is None:
+            return
+
+        dx, dy = self.SPEEDS[self.moving]
+        run = max(seconds - self.LAG, 0.0)
+        height, width = self.scene.shape
+        self.view[0] = min(max(self.view[0] + dx * run, 0), width - self.VIEW_W)
+        self.view[1] = min(max(self.view[1] + dy * run, 0), height - self.VIEW_H)
+
+    def frame(self) -> np.ndarray:
+        x, y = (int(round(v)) for v in self.view)
+        return self.scene[y : y + self.VIEW_H, x : x + self.VIEW_W].copy()
+
+
+class TestAim(unittest.TestCase):
+    def test_measures_a_shift(self):
+        from frigate.plate_zoom.aim import measure_shift
+
+        scene = _scene()
+        before = scene[400:760, 600:1240]
+        # the view moved left and up, so the picture moved right and down
+        after = scene[380:740, 568:1208]
+        dx, dy = measure_shift(before, after)
+        self.assertAlmostEqual(dx, 32 / 640, places=2)
+        self.assertAlmostEqual(dy, 20 / 360, places=2)
+
+    def test_fits_rate_and_lag(self):
+        from frigate.plate_zoom.aim import fit_rate
+
+        rate = fit_rate([(0.4, (0.025, 0.0)), (0.8, (0.075, 0.0))])
+        self.assertAlmostEqual(rate.rate[0], 0.125)
+        self.assertAlmostEqual(rate.lag, 0.2)
+
+    def test_plans_moves_both_ways(self):
+        from frigate.plate_zoom.aim import AxisRate, Calibration, plan_moves
+
+        calibration = Calibration(
+            pan=AxisRate((0.1, 0.0), 0.1), tilt=AxisRate((0.0, 0.2), 0.0), speed=8
+        )
+        self.assertEqual(
+            plan_moves(calibration, (-0.2, 0.3)), [("Right", 2.1), ("Up", 1.5)]
+        )
+        self.assertEqual(plan_moves(calibration, (0.0, 0.0)), [])
+
+    def test_plans_with_only_tilt_learned(self):
+        from frigate.plate_zoom.aim import AxisRate, Calibration, plan_moves
+
+        calibration = Calibration(pan=None, tilt=AxisRate((0.0, 0.2), 0.0), speed=8)
+        self.assertEqual(plan_moves(calibration, (-0.2, -0.1)), [("Down", 0.5)])
+
+    def test_calibration_round_trip(self):
+        from frigate.plate_zoom.aim import (
+            AxisRate,
+            Calibration,
+            load_calibration,
+            save_calibration,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "cal", "Driveway.json")
+            self.assertIsNone(load_calibration(path))
+            calibration = Calibration(
+                pan=AxisRate((0.1, 0.01), 0.1), tilt=None, speed=8
+            )
+            save_calibration(path, calibration)
+            self.assertEqual(load_calibration(path), calibration)
+
+            with open(path, "w") as f:
+                f.write("{")
+            self.assertIsNone(load_calibration(path))
+
+
+class TestReolinkAim(unittest.TestCase):
+    def make(self, camera: SimulatedReolink, path: str | None = None):
+        import frigate.plate_zoom.reolink as reolink_module
+
+        for name, value in (("PRESET_WAIT_S", 0), ("SETTLE_S", 0)):
+            constant = patch.object(reolink_module, name, value)
+            constant.start()
+            self.addCleanup(constant.stop)
+
+        sleep = patch.object(reolink_module.time, "sleep", camera.sleep)
+        sleep.start()
+        self.addCleanup(sleep.stop)
+
+        driver = reolink_module.ReolinkDriver(
+            camera,  # type: ignore[arg-type]
+            calibration_path=path,
+        )
+        driver.ready("Driveway")
+        return driver
+
+    def test_learns_then_aims_at_a_car_near_the_top(self):
+        camera = SimulatedReolink()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "Driveway.json")
+            driver = self.make(camera, path)
+            self.assertTrue(driver.needs_calibration("Driveway"))
+            self.assertTrue(
+                driver.calibrate("Driveway", "driveway", camera.frame, mp.Event())
+            )
+            self.assertIn("pt-r-fov", driver.features("Driveway"))
+            self.assertTrue(os.path.isfile(path))
+
+            # learned once, kept for the next start
+            from frigate.plate_zoom.reolink import ReolinkDriver
+
+            again = ReolinkDriver(camera, calibration_path=path)  # type: ignore[arg-type]
+            self.assertFalse(again.needs_calibration("Driveway"))
+
+        # a car at the top edge, a little right of center
+        driver.goto_preset("Driveway", "driveway")
+        share_x, share_y = 0.6, 0.08
+        target = (
+            camera.view[0] + share_x * camera.VIEW_W,
+            camera.view[1] + share_y * camera.VIEW_H,
+        )
+        driver.move_relative("Driveway", (share_x - 0.5) * 2, (0.5 - share_y) * 2, 0)
+
+        center = (
+            camera.view[0] + camera.VIEW_W / 2,
+            camera.view[1] + camera.VIEW_H / 2,
+        )
+        self.assertLess(abs(center[0] - target[0]) / camera.VIEW_W, 0.03)
+        self.assertLess(abs(center[1] - target[1]) / camera.VIEW_H, 0.03)
+        self.assertEqual(camera.sent[-1][1]["op"], "Stop")
+
+    def test_tilt_at_its_limit_learns_the_other_way(self):
+        # home is already tilted all the way up
+        camera = SimulatedReolink(home=(680.0, 0.0))
+        driver = self.make(camera)
+        self.assertTrue(
+            driver.calibrate("Driveway", "driveway", camera.frame, mp.Event())
+        )
+        tilt = driver.calibration.tilt
+        # kept as if measured moving up: the picture moves down
+        self.assertGreater(tilt.rate[1], 0.1)
+
+    def test_a_camera_that_never_moves_gives_up_until_later(self):
+        camera = SimulatedReolink()
+        camera.SPEEDS = {op: (0.0, 0.0) for op in camera.SPEEDS}
+        driver = self.make(camera)
+        self.assertFalse(
+            driver.calibrate("Driveway", "driveway", camera.frame, mp.Event())
+        )
+        self.assertFalse(driver.needs_calibration("Driveway"))
+        self.assertEqual(driver.features("Driveway"), ["zoom", "zoom-a"])
 
 
 class TestConfig(unittest.TestCase):

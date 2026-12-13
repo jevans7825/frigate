@@ -5339,6 +5339,40 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /plate-zoom/{camera_name}/calibrate:
+    post:
+      tags:
+        - Plate Zoom
+      summary: Learn the camera's aim again
+      description: |-
+        **Access:** Admin role required.
+
+        For cameras that can't report where they point: forgets how far timed moves shift the picture and learns it again as soon as the camera is free. The camera makes a few short moves from its home preset, then returns home.
+      operationId: calibrate_plate_zoom__camera_name__calibrate_post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /{camera_name}/recordings/{frame_time}/enhanced.jpg:
     get:
       tags:

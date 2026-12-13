@@ -46,6 +46,18 @@ class ReolinkApiConfig(FrigateBaseModel):
         title="Channel",
         description="Camera channel, 0 for a camera on its own.",
     )
+    aim: bool = Field(
+        default=True,
+        title="Aim at cars",
+        description="Pan and tilt onto a car before zooming. The camera can't report where it points, so plate zoom first learns how far timed moves shift the picture, by making a few short moves from home.",
+    )
+    aim_speed: int = Field(
+        default=8,
+        ge=1,
+        le=64,
+        title="Aim speed",
+        description="Pan and tilt speed for aiming, 1 to 64. Slower aims more finely.",
+    )
 
 
 class PlateZoomCameraConfig(FrigateBaseModel):

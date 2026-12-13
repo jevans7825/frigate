@@ -149,3 +149,46 @@ def test_zoom(camera_name: str, object_id: str | None = None) -> JSONResponse:
     return JSONResponse(
         content={"success": True, "message": "Close-up requested"},
     )
+
+
+CALIBRATE_REFUSALS = {
+    "not_configured": "Camera has no plate zoom settings",
+    "not_needed": "Camera reports its own position, so it needs no calibration",
+    "aim_off": "Aiming is turned off for this camera",
+}
+
+
+@router.post(
+    "/plate-zoom/{camera_name}/calibrate",
+    dependencies=[Depends(require_role(["admin"])), Depends(require_camera_access)],
+    summary="Learn the camera's aim again",
+    description=(
+        "For cameras that can't report where they point: forgets how far timed "
+        "moves shift the picture and learns it again as soon as the camera is "
+        "free. The camera makes a few short moves from its home preset, then "
+        "returns home."
+    ),
+)
+def calibrate(camera_name: str) -> JSONResponse:
+    controller = get_controller()
+
+    if controller is None:
+        return JSONResponse(
+            content={"success": False, "message": "Plate zoom is turned off"},
+            status_code=409,
+        )
+
+    reason = controller.request_calibration(camera_name)
+
+    if reason is not None:
+        return JSONResponse(
+            content={
+                "success": False,
+                "message": CALIBRATE_REFUSALS.get(reason, "Calibration not possible"),
+            },
+            status_code=400,
+        )
+
+    return JSONResponse(
+        content={"success": True, "message": "Calibration requested"},
+    )

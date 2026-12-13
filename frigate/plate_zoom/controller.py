@@ -22,7 +22,7 @@ from frigate.comms.event_metadata_updater import (
 )
 from frigate.config import FrigateConfig
 from frigate.config.plate_zoom import PlateZoomCameraConfig, PlateZoomModeEnum
-from frigate.const import CLIPS_DIR, REPLAY_CAMERA_PREFIX
+from frigate.const import CLIPS_DIR, CONFIG_DIR, REPLAY_CAMERA_PREFIX
 from frigate.models import PlateZoom
 from frigate.plate_zoom import seconds_since_follow, seconds_since_manual_move
 from frigate.plate_zoom.capture import crop_share, grab_frames, sharpest, stream_url
@@ -40,6 +40,8 @@ from frigate.video_tools.plate_reader import request_reads, vote
 logger = logging.getLogger(__name__)
 
 SNAPSHOT_DIR = os.path.join(CLIPS_DIR, "plate_zoom")
+# what plate zoom learned about cameras that can't report where they point
+CALIBRATION_DIR = os.path.join(CONFIG_DIR, "plate_zoom")
 
 # a frame older than this is stale; objects in it say nothing about now
 STALE_FRAME_S = 10
@@ -55,6 +57,8 @@ RETURN_TRIES = 3
 CLEANUP_S = 3600
 # times the plate reader is asked again when it is busy with another read
 READ_TRIES = 3
+# the longest to wait for a detect frame newer than the request
+FRESH_FRAME_S = 5
 # seconds before trying again to set up ONVIF on a camera where it failed,
 # so a camera without PTZ over ONVIF doesn't fill the log every second
 ONVIF_RETRY_S = 600
@@ -280,6 +284,8 @@ class PlateZoomController(threading.Thread):
         self.limiters: dict[str, RateLimiter] = {}
         self.states: dict[str, CameraState] = {}
         self.requests: dict[str, str | None] = {}
+        # cameras asked to learn their aim again
+        self.calibrate_requests: set[str] = set()
         self._reader: _ReadClient | None = None
         self._metadata: EventMetadataPublisher | None = None
         self._last_cleanup = 0.0
@@ -298,6 +304,8 @@ class PlateZoomController(threading.Thread):
                 self.drivers[camera] = ReolinkDriver(
                     ReolinkClient(str(api.host), str(api.user), str(api.password)),
                     api.channel,
+                    aim_speed=api.aim_speed,
+                    calibration_path=os.path.join(CALIBRATION_DIR, f"{camera}.json"),
                 )
 
             self.watchers[camera] = StopWatcher(camera_config.detect.width or 1)
@@ -360,9 +368,18 @@ class PlateZoomController(threading.Thread):
                     "zooms_last_hour": len([t for t in state.zooms if now - t < 3600]),
                     "needs_return": state.needs_return,
                     "home": asdict(state.home) if state.home else None,
+                    "aim": self._aim_status(camera),
                 }
                 for camera, state in self.states.items()
             }
+
+    def _aim_status(self, camera: str) -> dict[str, Any] | None:
+        driver = self._driver(camera)
+        return driver.aim_status() if hasattr(driver, "aim_status") else None
+
+    def _wants_aim(self, camera: str) -> bool:
+        reolink = self._settings(camera).reolink
+        return reolink is not None and reolink.aim
 
     def request(self, camera: str, object_id: str | None = None) -> str | None:
         """Ask for a close-up now, skipping the stop wait and rate limits.
@@ -374,6 +391,29 @@ class PlateZoomController(threading.Thread):
 
         with self._lock:
             self.requests[camera] = object_id
+
+        return None
+
+    def request_calibration(self, camera: str) -> str | None:
+        """Forget a camera's aim and learn it again as soon as it is free.
+
+        Returns why it can't be done, or None once it is queued.
+        """
+        if camera not in self.states:
+            return "not_configured"
+
+        driver = self._driver(camera)
+
+        if not hasattr(driver, "calibrate"):
+            return "not_needed"
+
+        if not self._wants_aim(camera):
+            return "aim_off"
+
+        driver.forget_calibration()
+
+        with self._lock:
+            self.calibrate_requests.add(camera)
 
         return None
 
@@ -533,6 +573,53 @@ class PlateZoomController(threading.Thread):
 
         return mode, can_center
 
+    def _fresh_frame(self, camera: str) -> np.ndarray | None:
+        """The next detect frame taken after this call, or None."""
+        asked = time.time()
+        deadline = time.monotonic() + FRESH_FRAME_S
+
+        while time.monotonic() < deadline and not self.stop_event.is_set():
+            if self.frames.get_current_frame_time(camera) > asked:
+                frame: np.ndarray | None = self.frames.get_current_frame(camera)
+                return frame
+
+            self.stop_event.wait(0.1)
+
+        return None
+
+    def calibrate(self, camera: str) -> bool:
+        """Learn how the camera's timed moves shift the picture, then go home."""
+        state = self.states[camera]
+
+        with self._lock:
+            state.state = "calibrating"
+            self.calibrate_requests.discard(camera)
+
+        paused = self._pause_autotracking(camera)
+        self._write_marker(camera)
+        learned = False
+
+        try:
+            learned = self._driver(camera).calibrate(
+                camera,
+                self._preset(camera),
+                lambda: self._fresh_frame(camera),
+                self.stop_event,
+            )
+        except Exception:
+            logger.exception("Plate zoom calibration failed on %s", camera)
+        finally:
+            with self._lock:
+                state.state = "returning"
+
+            self.return_home(camera)
+            self._resume_autotracking(camera, paused)
+
+            with self._lock:
+                state.state = "idle"
+
+        return learned
+
     def zoom_on(self, camera: str, obj: dict[str, Any]) -> str | None:
         """Take a close-up of one object. Returns why not, or None when done."""
         camera_config = self.config.cameras[camera]
@@ -543,6 +630,19 @@ class PlateZoomController(threading.Thread):
 
         if not self._driver(camera).ready(camera):
             return self._skip(camera, "no_onvif")
+
+        driver = self._driver(camera)
+
+        if hasattr(driver, "needs_calibration") and driver.needs_calibration(
+            camera, self._wants_aim(camera)
+        ):
+            if self._preset(camera) not in driver.presets(camera):
+                return self._skip(camera, "no_preset")
+
+            # the car is likely still there once this is done, and the next
+            # look zooms in on it with the aim learned here
+            self.calibrate(camera)
+            return self._skip(camera, "calibrating")
 
         chosen = self._choose_mode(camera, self._driver(camera).features(camera))
 
@@ -792,6 +892,25 @@ class PlateZoomController(threading.Thread):
                 camera
             ) in self._driver(camera).presets(camera):
                 self.return_home(camera)
+
+            return
+
+        with self._lock:
+            calibrate = camera in self.calibrate_requests
+
+        if calibrate:
+            if self.busy(camera, self.frames.get_tracked_objects(camera)) is None:
+                driver = self._driver(camera)
+
+                if driver.ready(camera) and self._preset(camera) in driver.presets(
+                    camera
+                ):
+                    self.calibrate(camera)
+                else:
+                    with self._lock:
+                        self.calibrate_requests.discard(camera)
+
+                    self._skip(camera, "no_preset")
 
             return
 
