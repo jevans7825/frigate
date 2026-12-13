@@ -8,14 +8,44 @@ from enum import Enum
 
 from pydantic import Field
 
+from frigate.util.env import EnvString
+
 from .base import FrigateBaseModel
 
-__all__ = ["PlateZoomCameraConfig", "PlateZoomConfig", "PlateZoomModeEnum"]
+__all__ = [
+    "PlateZoomCameraConfig",
+    "PlateZoomConfig",
+    "PlateZoomModeEnum",
+    "ReolinkApiConfig",
+]
 
 
 class PlateZoomModeEnum(str, Enum):
     absolute = "absolute"
     relative = "relative"
+
+
+class ReolinkApiConfig(FrigateBaseModel):
+    host: EnvString = Field(
+        title="Host",
+        description="The camera's address, such as 192.168.1.20.",
+    )
+    user: EnvString = Field(
+        default="admin",
+        title="User",
+        description="User name for the camera.",
+    )
+    password: EnvString = Field(
+        default="",
+        title="Password",
+        description="Password for the camera. Can use {FRIGATE_*} environment variables.",
+    )
+    channel: int = Field(
+        default=0,
+        ge=0,
+        title="Channel",
+        description="Camera channel, 0 for a camera on its own.",
+    )
 
 
 class PlateZoomCameraConfig(FrigateBaseModel):
@@ -90,6 +120,11 @@ class PlateZoomCameraConfig(FrigateBaseModel):
         default=None,
         title="Stream",
         description="go2rtc stream to grab the close-up from. Defaults to a go2rtc stream with the camera's name, then the camera's record input.",
+    )
+    reolink: ReolinkApiConfig | None = Field(
+        default=None,
+        title="Reolink API",
+        description="Move the camera with Reolink's own HTTP API instead of ONVIF. For Reolink PTZ cameras whose ONVIF has no PTZ, such as the RLC-423. It can only zoom on the frame center.",
     )
     cooldown: int = Field(
         default=120,

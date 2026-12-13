@@ -1822,6 +1822,26 @@
         "label": "Stream",
         "description": "go2rtc stream to grab the close-up from. Defaults to a go2rtc stream with the camera's name, then the camera's record input."
       },
+      "reolink": {
+        "label": "Reolink API",
+        "description": "Move the camera with Reolink's own HTTP API instead of ONVIF. For Reolink PTZ cameras whose ONVIF has no PTZ, such as the RLC-423. It can only zoom on the frame center.",
+        "host": {
+          "label": "Host",
+          "description": "The camera's address, such as 192.168.1.20."
+        },
+        "user": {
+          "label": "User",
+          "description": "User name for the camera."
+        },
+        "password": {
+          "label": "Password",
+          "description": "Password for the camera. Can use {FRIGATE_*} environment variables."
+        },
+        "channel": {
+          "label": "Channel",
+          "description": "Camera channel, 0 for a camera on its own."
+        }
+      },
       "cooldown": {
         "label": "Cooldown",
         "description": "Seconds between two close-ups on this camera."

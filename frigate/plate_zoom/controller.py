@@ -55,6 +55,9 @@ RETURN_TRIES = 3
 CLEANUP_S = 3600
 # times the plate reader is asked again when it is busy with another read
 READ_TRIES = 3
+# seconds before trying again to set up ONVIF on a camera where it failed,
+# so a camera without PTZ over ONVIF doesn't fill the log every second
+ONVIF_RETRY_S = 600
 
 
 @dataclass
@@ -107,6 +110,8 @@ class PtzDriver:
     def __init__(self, onvif: Any, ptz_metrics: dict[str, PTZMetrics]) -> None:
         self.onvif = onvif
         self.ptz_metrics = ptz_metrics
+        # camera to when its last ONVIF setup failed
+        self._failed: dict[str, float] = {}
 
     def _run(self, coroutine: Coroutine[Any, Any, Any], timeout: float = 15) -> Any:
         future = asyncio.run_coroutine_threadsafe(coroutine, self.onvif.loop)
@@ -117,14 +122,34 @@ class PtzDriver:
         if self.onvif is None or camera not in self.onvif.cams:
             return False
 
-        if not self.onvif.cams[camera].get("init"):
-            try:
-                self._run(self.onvif._init_onvif(camera), timeout=30)
-            except Exception:
-                logger.debug("ONVIF setup for %s failed", camera)
-                return False
+        if self.onvif.cams[camera].get("init"):
+            return True
 
-        return bool(self.onvif.cams[camera].get("init"))
+        failed = self._failed.get(camera)
+
+        if failed is not None and time.monotonic() - failed < ONVIF_RETRY_S:
+            return False
+
+        ok = False
+
+        try:
+            ok = bool(self._run(self.onvif._init_onvif(camera), timeout=30))
+        except Exception:
+            logger.debug("ONVIF setup for %s raised", camera)
+
+        if ok and self.onvif.cams[camera].get("init"):
+            self._failed.pop(camera, None)
+            return True
+
+        if failed is None:
+            logger.warning(
+                "Plate zoom can't control %s over ONVIF, trying again every %s minutes",
+                camera,
+                ONVIF_RETRY_S // 60,
+            )
+
+        self._failed[camera] = time.monotonic()
+        return False
 
     def features(self, camera: str) -> list[str]:
         return list(self.onvif.cams[camera].get("features", []))
@@ -246,6 +271,8 @@ class PlateZoomController(threading.Thread):
         self.settings = config.plate_zoom
         self.frames = frames
         self.driver = driver or PtzDriver(onvif, ptz_metrics)
+        # cameras moved with their maker's own API instead of ONVIF
+        self.drivers: dict[str, Any] = {}
         self.autotracker = autotracker
         self.stop_event = stop_event
         self._lock = threading.Lock()
@@ -264,6 +291,15 @@ class PlateZoomController(threading.Thread):
                 logger.warning("Plate zoom camera %s is not a camera", camera)
                 continue
 
+            if camera_settings.reolink is not None and driver is None:
+                from frigate.plate_zoom.reolink import ReolinkClient, ReolinkDriver
+
+                api = camera_settings.reolink
+                self.drivers[camera] = ReolinkDriver(
+                    ReolinkClient(str(api.host), str(api.user), str(api.password)),
+                    api.channel,
+                )
+
             self.watchers[camera] = StopWatcher(camera_config.detect.width or 1)
             self.limiters[camera] = RateLimiter(
                 cooldown=camera_settings.cooldown,
@@ -280,6 +316,9 @@ class PlateZoomController(threading.Thread):
     @staticmethod
     def _marker(camera: str) -> str:
         return os.path.join(SNAPSHOT_DIR, f".zoomed-{camera}")
+
+    def _driver(self, camera: str) -> Any:
+        return self.drivers.get(camera, self.driver)
 
     def _settings(self, camera: str) -> PlateZoomCameraConfig:
         return self.settings.cameras[camera]
@@ -435,12 +474,12 @@ class PlateZoomController(threading.Thread):
 
         for attempt in range(RETURN_TRIES):
             try:
-                self.driver.goto_preset(camera, preset)
+                self._driver(camera).goto_preset(camera, preset)
             except Exception:
                 logger.warning("Plate zoom could not send %s home", camera)
                 continue
 
-            where = self.driver.wait_stopped(camera, self.stop_event)
+            where = self._driver(camera).wait_stopped(camera, self.stop_event)
 
             if where is None:
                 # the camera can't say where it is, so trust the preset
@@ -465,7 +504,7 @@ class PlateZoomController(threading.Thread):
         else:
             state.needs_return = True
 
-        self.driver.mark_stopped(camera)
+        self._driver(camera).mark_stopped(camera)
 
         if state.needs_return:
             logger.error("Plate zoom could not return %s to its home preset", camera)
@@ -502,10 +541,10 @@ class PlateZoomController(threading.Thread):
         height = camera_config.detect.height or 1
         box = tuple(int(v) for v in obj["box"])
 
-        if not self.driver.ready(camera):
+        if not self._driver(camera).ready(camera):
             return self._skip(camera, "no_onvif")
 
-        chosen = self._choose_mode(camera, self.driver.features(camera))
+        chosen = self._choose_mode(camera, self._driver(camera).features(camera))
 
         if chosen is None:
             return self._skip(camera, "no_zoom")
@@ -516,11 +555,11 @@ class PlateZoomController(threading.Thread):
         if isinstance(plan, str):
             return self._skip(camera, plan)
 
-        if self._preset(camera) not in self.driver.presets(camera):
+        if self._preset(camera) not in self._driver(camera).presets(camera):
             return self._skip(camera, "no_preset")
 
         state = self.states[camera]
-        start = self.driver.position(camera)
+        start = self._driver(camera).position(camera)
 
         if start is not None:
             if start.moving:
@@ -575,14 +614,14 @@ class PlateZoomController(threading.Thread):
         settings = self._settings(camera)
 
         if plan.centers:
-            self.driver.move_relative(
+            self._driver(camera).move_relative(
                 camera, plan.pan, plan.tilt, relative_zoom(plan, mode)
             )
-            self.driver.wait_stopped(camera, self.stop_event)
+            self._driver(camera).wait_stopped(camera, self.stop_event)
 
         if mode == PlateZoomModeEnum.absolute:
-            self.driver.zoom_absolute(camera, plan.zoom)
-            self.driver.wait_stopped(camera, self.stop_event)
+            self._driver(camera).zoom_absolute(camera, plan.zoom)
+            self._driver(camera).wait_stopped(camera, self.stop_event)
 
         self.stop_event.wait(settings.settle_seconds)
 
@@ -749,9 +788,9 @@ class PlateZoomController(threading.Thread):
         state = self.states[camera]
 
         if state.needs_return:
-            if self.driver.ready(camera) and self._preset(
+            if self._driver(camera).ready(camera) and self._preset(
                 camera
-            ) in self.driver.presets(camera):
+            ) in self._driver(camera).presets(camera):
                 self.return_home(camera)
 
             return

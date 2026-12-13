@@ -1,5 +1,6 @@
 """Tests for plate zoom: stop detection, rate limits, zoom planning, and the controller."""
 
+import asyncio
 import multiprocessing as mp
 import os
 import tempfile
@@ -566,6 +567,124 @@ class TestController(unittest.TestCase):
 
         self.assertEqual(PlateZoom.select().count(), 0)
         self.assertFalse(os.path.exists(row.snapshot))
+
+
+class TestPtzDriver(unittest.TestCase):
+    def test_failed_onvif_setup_is_not_retried_every_loop(self):
+        calls = []
+
+        async def init(camera):
+            calls.append(camera)
+            return False
+
+        onvif = SimpleNamespace(cams={"front": {"init": False}}, _init_onvif=init)
+        driver = controller_module.PtzDriver(onvif, {})
+        driver._run = lambda coroutine, timeout=15: asyncio.run(coroutine)  # type: ignore[method-assign]
+
+        self.assertFalse(driver.ready("front"))
+        self.assertFalse(driver.ready("front"))
+        self.assertEqual(calls, ["front"])
+
+        with patch.object(
+            controller_module.time,
+            "monotonic",
+            return_value=controller_module.time.monotonic() + 601,
+        ):
+            self.assertFalse(driver.ready("front"))
+
+        self.assertEqual(calls, ["front", "front"])
+
+
+class FakeReolinkClient:
+    """Answers like an RLC-423: no pan position, zoom 0 to 32."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict]] = []
+        self.zoom = 0
+
+    def call(self, cmd, param, action=0):
+        from frigate.plate_zoom.reolink import ReolinkError
+
+        self.sent.append((cmd, param))
+
+        if cmd == "GetZoomFocus" and action == 1:
+            return {"range": {"ZoomFocus": {"zoom": {"pos": {"min": 0, "max": 32}}}}}
+        if cmd == "GetZoomFocus":
+            return {"ZoomFocus": {"zoom": {"pos": self.zoom}, "focus": {"pos": 28}}}
+        if cmd == "GetPtzPreset":
+            return {
+                "PtzPreset": [
+                    {"id": 1, "name": "Driveway", "enable": 1},
+                    {"id": 2, "name": "Front", "enable": 1},
+                    {"id": 9, "name": "", "enable": 0},
+                ]
+            }
+        if cmd == "GetPtzCurPos":
+            raise ReolinkError("not supported")
+        if cmd == "StartZoomFocus":
+            self.zoom = param["ZoomFocus"]["pos"]
+            return {}
+        if cmd == "PtzCtrl":
+            self.zoom = 0
+            return {}
+        raise ReolinkError(cmd)
+
+
+class TestReolinkDriver(unittest.TestCase):
+    def setUp(self):
+        from frigate.plate_zoom.reolink import ReolinkDriver
+
+        self.client = FakeReolinkClient()
+        self.driver = ReolinkDriver(self.client)  # type: ignore[arg-type]
+
+    def test_reads_zoom_range_and_presets(self):
+        self.assertTrue(self.driver.ready("Driveway"))
+        self.assertEqual(self.driver.zoom_max, 32)
+        self.assertEqual(self.driver.presets("Driveway"), ["driveway", "front"])
+        self.assertEqual(self.driver.features("Driveway"), ["zoom", "zoom-a"])
+
+    def test_zoom_and_return_home(self):
+        self.driver.ready("Driveway")
+        self.driver.zoom_absolute("Driveway", 0.5)
+        self.assertEqual(self.client.zoom, 16)
+        self.assertEqual(self.driver.position("Driveway").zoom, 0.5)
+
+        self.driver.goto_preset("Driveway", "Driveway")
+        self.assertEqual(
+            self.client.sent[-1],
+            ("PtzCtrl", {"channel": 0, "op": "ToPos", "id": 1, "speed": 64}),
+        )
+        self.assertEqual(self.driver.position("Driveway").zoom, 0.0)
+
+    def test_without_pan_position_only_zoom_is_compared(self):
+        self.driver.ready("Driveway")
+        where = self.driver.position("Driveway")
+        self.assertIsNone(where.pan)
+        # asked once, then not again
+        self.driver.position("Driveway")
+        self.assertEqual(
+            len([c for c, _ in self.client.sent if c == "GetPtzCurPos"]), 1
+        )
+
+    def test_controller_uses_reolink_for_that_camera(self):
+        config = _config(
+            plate_zoom={
+                "enabled": True,
+                "cameras": {
+                    "front": {
+                        "return_preset": "Driveway",
+                        "reolink": {"host": "192.168.2.228", "password": "x"},
+                    }
+                },
+            }
+        )
+        controller = PlateZoomController(
+            config, FakeFrames(), None, {}, None, mp.Event()
+        )
+        from frigate.plate_zoom.reolink import ReolinkDriver
+
+        self.assertIsInstance(controller._driver("front"), ReolinkDriver)
+        self.assertEqual(controller._preset("front"), "driveway")
 
 
 class TestConfig(unittest.TestCase):
