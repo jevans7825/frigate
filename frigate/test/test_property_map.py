@@ -215,6 +215,55 @@ class TestCrossCamera(unittest.TestCase):
         assert found is not None
         self.assertEqual(found.object_id, "b")
 
+    def test_joins_a_track_picked_up_again_on_the_same_camera(self):
+        # lost behind a bush for two seconds, then a new track in the same spot
+        self.walk("front", [_person("a", box=[400, 300, 500, 600])], START)
+        self.walk("front", [], START + 1)
+        self.walk("front", [_person("a2", box=[410, 300, 510, 600])], START + 3)
+        links = self.tracker.link(START + 3)
+        self.assertEqual([(k.from_object, k.to_object) for k in links], [("a", "a2")])
+        self.assertEqual(links[0].reasons, ["same_camera"])
+        self.assertEqual(self.tracker.identity_of("a2"), self.tracker.identity_of("a"))
+
+        # then on to the side camera: one journey, not two
+        self.walk("front", [], START + 5)
+        self.walk("side", [_person("b", box=[0, 300, 100, 600])], START + 7)
+        links = self.tracker.link(START + 7)
+        self.assertEqual([(k.from_object, k.to_object) for k in links], [("a2", "b")])
+        self.assertEqual(self.tracker.identity_of("b"), self.tracker.identity_of("a"))
+
+    def test_joins_when_the_lost_track_is_still_listed(self):
+        # Frigate keeps listing a lost object, without detecting it, for a while
+        lost = _person("a", box=[400, 300, 500, 600])
+        lost["frame_time"] = START
+        self.walk("front", [lost], START)
+        self.walk("front", [lost, _person("a2", box=[405, 300, 505, 600])], START + 2)
+        links = self.tracker.link(START + 2)
+        self.assertEqual([(k.from_object, k.to_object) for k in links], [("a", "a2")])
+
+    def test_two_people_together_stay_apart(self):
+        # both still detected: two people, not one picked up again
+        first = _person("a", box=[400, 300, 500, 600])
+        second = _person("c", box=[420, 300, 520, 600])
+        first["frame_time"] = START
+        self.walk("front", [first], START)
+        first["frame_time"] = START + 2
+        second["frame_time"] = START + 2
+        self.walk("front", [first, second], START + 2)
+        self.assertEqual(self.tracker.link(START + 2), [])
+
+    def test_far_apart_tracks_are_not_joined(self):
+        self.walk("front", [_person("a", box=[0, 300, 100, 600])], START)
+        self.walk("front", [], START + 1)
+        self.walk("front", [_person("a2", box=[900, 300, 1000, 600])], START + 2)
+        self.assertEqual(self.tracker.link(START + 2), [])
+
+    def test_late_pick_up_is_a_new_object(self):
+        self.walk("front", [_person("a", box=[400, 300, 500, 600])], START)
+        self.walk("front", [], START + 1)
+        self.walk("front", [_person("a2", box=[400, 300, 500, 600])], START + 20)
+        self.assertEqual(self.tracker.link(START + 20), [])
+
     def test_stops_looking_after_a_while(self):
         self.walk("side", [_person("b")], START)
         self.walk("front", [_person("a")], START - 5)

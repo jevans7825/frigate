@@ -36,6 +36,17 @@ MAX_REMEMBERED = 5000
 # two scores closer than this are too close to tell apart
 AMBIGUOUS = 0.1
 
+# a new track on the same camera this soon after another was last detected,
+# in about the same spot, is Frigate picking the same object up again (after
+# it was hidden for a moment) rather than a new one
+SAME_CAMERA_GAP_S = 5.0
+# a track still listed but not detected for this long counts as lost; Frigate
+# keeps a lost object for a few seconds before dropping it
+LOST_S = 1.0
+# how far apart the two tracks may be in the camera's own view, as a share
+# of the frame (the map is too rough for this near an uncalibrated camera)
+SAME_CAMERA_FRAME_SHARE = 0.12
+
 
 @dataclass
 class Sighting:
@@ -51,6 +62,14 @@ class Sighting:
     last_pos: Point | None = None
     sub_label: str | None = None
     ended: bool = False
+    # when the camera last actually detected it; Frigate keeps listing a
+    # lost object for a few seconds without detecting it
+    last_detected: float = 0.0
+    # set once a later track on the same camera carries this one on
+    continued: bool = False
+    # bottom center of the box when first and last seen, as frame fractions
+    first_foot: Point | None = None
+    last_foot: Point | None = None
     # cameras this sighting has already been followed on to
     linked_to: set[str] = field(default_factory=set)
     # set once the sighting is linked back to where it came from
@@ -162,6 +181,9 @@ class CrossCameraTracker:
             seen.add(object_id)
             pos = self.position(camera, obj.get("box") or [], width, height)
             sub_label = obj.get("sub_label")
+            detected = float(obj.get("frame_time") or now)
+            box = obj.get("box") or []
+            foot = box_foot(box, width, height) if len(box) == 4 else None
             sighting = current.get(object_id)
 
             if sighting is None:
@@ -175,12 +197,20 @@ class CrossCameraTracker:
                     first_pos=pos,
                     last_pos=pos,
                     sub_label=sub_label,
+                    last_detected=detected,
+                    first_foot=foot,
+                    last_foot=foot,
                 )
                 current[object_id] = sighting
                 self._remember(object_id, sighting.identity)
                 continue
 
             sighting.last_seen = now
+            sighting.last_detected = max(sighting.last_detected, detected)
+
+            if foot is not None:
+                sighting.last_foot = foot
+                sighting.first_foot = sighting.first_foot or foot
 
             if pos is not None:
                 sighting.last_pos = pos
@@ -205,8 +235,8 @@ class CrossCameraTracker:
         if not self.config.enabled:
             return []
 
-        links: list[Link] = []
         active = [s for camera in self._active.values() for s in camera.values()]
+        links = self._continue_tracks(active, now)
 
         # oldest first, so the first to show up claims a shared source
         for sighting in sorted(active, key=lambda s: s.first_seen):
@@ -332,6 +362,88 @@ class CrossCameraTracker:
             score = max(score, 0.95)
 
         return _Candidate(source, score, gap, reasons)
+
+    def _continue_tracks(self, active: list[Sighting], now: float) -> list[Link]:
+        """Join new tracks that are an earlier track on the same camera picked up again.
+
+        Frigate starts a new track when it loses an object for a moment, such
+        as behind a bush or another person. Without this, each piece would be
+        followed to the next camera on its own and show up as its own journey.
+        """
+        links: list[Link] = []
+
+        for sighting in sorted(active, key=lambda s: s.first_seen):
+            if sighting.linked_from or now - sighting.first_seen > RELINK_S:
+                continue
+
+            best: tuple[float, Sighting] | None = None
+
+            for source in self._ended + active:
+                apart = self._same_track_distance(sighting, source, now)
+
+                if apart is not None and (best is None or apart < best[0]):
+                    best = (apart, source)
+
+            if best is None:
+                continue
+
+            apart, source = best
+            source.continued = True
+            sighting.linked_from = source.object_id
+            sighting.identity = source.identity
+            sighting.linked_to |= source.linked_to
+            self._remember(sighting.object_id, source.identity)
+            links.append(
+                Link(
+                    identity=source.identity,
+                    label=sighting.label,
+                    from_camera=source.camera,
+                    from_object=source.object_id,
+                    to_camera=sighting.camera,
+                    to_object=sighting.object_id,
+                    gap=round(max(0.0, sighting.first_seen - source.last_detected), 2),
+                    score=round(max(0.5, 1.0 - apart), 3),
+                    reasons=["same_camera"],
+                    time=sighting.first_seen,
+                )
+            )
+
+        return links
+
+    def _same_track_distance(
+        self, new: Sighting, source: Sighting, now: float
+    ) -> float | None:
+        """How far apart two tracks on one camera are, as a share of the limit.
+
+        None when the source can't be the same object picked up again.
+        """
+        if (
+            source is new
+            or source.camera != new.camera
+            or source.label != new.label
+            or source.identity == new.identity
+            or source.continued
+            or source.first_seen >= new.first_seen
+        ):
+            return None
+
+        if new.sub_label and source.sub_label and new.sub_label != source.sub_label:
+            return None
+
+        # the old track must really be lost: still detected means two objects
+        if not source.ended and now - source.last_detected < LOST_S:
+            return None
+
+        gap = new.first_seen - source.last_detected
+
+        if gap < -LOST_S or gap > SAME_CAMERA_GAP_S:
+            return None
+
+        if source.last_foot is None or new.first_foot is None:
+            return None
+
+        apart = distance(source.last_foot, new.first_foot) / SAME_CAMERA_FRAME_SHARE
+        return apart if apart <= 1.0 else None
 
     def _prune(self, now: float) -> None:
         keep_for = self.config.max_gap + RELINK_S
