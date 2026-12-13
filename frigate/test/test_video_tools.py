@@ -1,5 +1,6 @@
 """Tests for the video and clip tools that don't need the HTTP API."""
 
+import base64
 import datetime
 import unittest
 import unittest.mock
@@ -358,6 +359,47 @@ class TestPlateVote(unittest.TestCase):
             processor, {"camera": "front", "images": encode_images([image, image])}
         )
         self.assertEqual(response["reads"], [("ABC123", 0.8)])
+
+    def test_reader_reads_the_found_plate_with_a_lower_threshold(self):
+        processor = unittest.mock.MagicMock()
+        processor.config.cameras = {"front": object()}
+        processor._detect_license_plate.return_value = (100, 60, 200, 90)
+        processor._process_license_plate.return_value = (
+            ["1BM1T94"],
+            [[0.7, 0.8]],
+            [300],
+        )
+        image = np.full((200, 400, 3), 200, dtype=np.uint8)
+        response = handle_read_text(
+            processor, {"camera": "front", "images": encode_images([image])}
+        )
+        self.assertEqual(response["reads"], [("1BM1T94", 0.75)])
+        args, kwargs = processor._process_license_plate.call_args
+        # the plate plus margin, grown to reading height
+        self.assertEqual(args[2].shape[0], 96)
+        self.assertLess(kwargs["recognition_threshold"], 0.9)
+
+    def test_reader_falls_back_to_the_whole_area(self):
+        processor = unittest.mock.MagicMock()
+        processor.config.cameras = {"front": object()}
+        processor._detect_license_plate.return_value = (100, 60, 200, 90)
+        processor._process_license_plate.side_effect = [
+            ([], [], []),
+            (["ABC123"], [[0.8]], [50]),
+        ]
+        image = np.full((200, 400, 3), 200, dtype=np.uint8)
+        response = handle_read_text(
+            processor, {"camera": "front", "images": encode_images([image])}
+        )
+        self.assertEqual(response["reads"], [("ABC123", 0.8)])
+        whole = processor._process_license_plate.call_args_list[1].args[2]
+        self.assertEqual(whole.shape[:2], (200, 400))
+
+    def test_big_areas_are_not_shrunk_to_plate_height(self):
+        image = np.full((480, 640, 3), 200, dtype=np.uint8)
+        data = base64.b64decode(encode_images([image])[0])
+        decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        self.assertEqual(decoded.shape[:2], (480, 640))
 
     def test_reader_rejects_unknown_cameras(self):
         processor = unittest.mock.MagicMock()
