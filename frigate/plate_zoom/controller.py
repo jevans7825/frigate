@@ -55,6 +55,9 @@ RETURN_TRIES = 3
 CLEANUP_S = 3600
 # times the plate reader is asked again when it is busy with another read
 READ_TRIES = 3
+# seconds before trying again to set up ONVIF on a camera where it failed,
+# so a camera without PTZ over ONVIF doesn't fill the log every second
+ONVIF_RETRY_S = 600
 
 
 @dataclass
@@ -107,6 +110,8 @@ class PtzDriver:
     def __init__(self, onvif: Any, ptz_metrics: dict[str, PTZMetrics]) -> None:
         self.onvif = onvif
         self.ptz_metrics = ptz_metrics
+        # camera to when its last ONVIF setup failed
+        self._failed: dict[str, float] = {}
 
     def _run(self, coroutine: Coroutine[Any, Any, Any], timeout: float = 15) -> Any:
         future = asyncio.run_coroutine_threadsafe(coroutine, self.onvif.loop)
@@ -117,14 +122,34 @@ class PtzDriver:
         if self.onvif is None or camera not in self.onvif.cams:
             return False
 
-        if not self.onvif.cams[camera].get("init"):
-            try:
-                self._run(self.onvif._init_onvif(camera), timeout=30)
-            except Exception:
-                logger.debug("ONVIF setup for %s failed", camera)
-                return False
+        if self.onvif.cams[camera].get("init"):
+            return True
 
-        return bool(self.onvif.cams[camera].get("init"))
+        failed = self._failed.get(camera)
+
+        if failed is not None and time.monotonic() - failed < ONVIF_RETRY_S:
+            return False
+
+        ok = False
+
+        try:
+            ok = bool(self._run(self.onvif._init_onvif(camera), timeout=30))
+        except Exception:
+            logger.debug("ONVIF setup for %s raised", camera)
+
+        if ok and self.onvif.cams[camera].get("init"):
+            self._failed.pop(camera, None)
+            return True
+
+        if failed is None:
+            logger.warning(
+                "Plate zoom can't control %s over ONVIF, trying again every %s minutes",
+                camera,
+                ONVIF_RETRY_S // 60,
+            )
+
+        self._failed[camera] = time.monotonic()
+        return False
 
     def features(self, camera: str) -> list[str]:
         return list(self.onvif.cams[camera].get("features", []))

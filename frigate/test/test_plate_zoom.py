@@ -1,5 +1,6 @@
 """Tests for plate zoom: stop detection, rate limits, zoom planning, and the controller."""
 
+import asyncio
 import multiprocessing as mp
 import os
 import tempfile
@@ -566,6 +567,32 @@ class TestController(unittest.TestCase):
 
         self.assertEqual(PlateZoom.select().count(), 0)
         self.assertFalse(os.path.exists(row.snapshot))
+
+
+class TestPtzDriver(unittest.TestCase):
+    def test_failed_onvif_setup_is_not_retried_every_loop(self):
+        calls = []
+
+        async def init(camera):
+            calls.append(camera)
+            return False
+
+        onvif = SimpleNamespace(cams={"front": {"init": False}}, _init_onvif=init)
+        driver = controller_module.PtzDriver(onvif, {})
+        driver._run = lambda coroutine, timeout=15: asyncio.run(coroutine)  # type: ignore[method-assign]
+
+        self.assertFalse(driver.ready("front"))
+        self.assertFalse(driver.ready("front"))
+        self.assertEqual(calls, ["front"])
+
+        with patch.object(
+            controller_module.time,
+            "monotonic",
+            return_value=controller_module.time.monotonic() + 601,
+        ):
+            self.assertFalse(driver.ready("front"))
+
+        self.assertEqual(calls, ["front", "front"])
 
 
 class TestConfig(unittest.TestCase):
