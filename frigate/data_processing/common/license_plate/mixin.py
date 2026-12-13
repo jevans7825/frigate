@@ -205,7 +205,12 @@ class LicensePlateProcessingMixin:
         return self.ctc_decoder(outputs)
 
     def _process_license_plate(
-        self, camera: str, id: str, image: np.ndarray, debug_frame_id: int
+        self,
+        camera: str,
+        id: str,
+        image: np.ndarray,
+        debug_frame_id: int,
+        recognition_threshold: float | None = None,
     ) -> tuple[list[str], list[list[float]], list[int]]:
         """
         Complete pipeline for detecting, classifying, and recognizing license plates in the input image.
@@ -305,7 +310,8 @@ class LicensePlateProcessingMixin:
         all_areas = []
         processed_indices = set()
 
-        recognition_threshold = self.lpr_config.recognition_threshold
+        if recognition_threshold is None:
+            recognition_threshold = self.lpr_config.recognition_threshold
 
         for group in initial_groups:
             # Sort group by y-coordinate (top to bottom)

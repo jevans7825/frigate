@@ -24,6 +24,14 @@ logger = logging.getLogger(__name__)
 MAX_READ_IMAGES = 10
 # OCR models are trained on plates about this tall
 READ_HEIGHT = 96
+# the text finder works on pictures up to this size, so sending more is waste
+MAX_SEND_SIDE = 960
+# the vote weighs each read by its confidence, so weaker reads still count;
+# the live LPR threshold (0.9 by default) throws away most reads of a
+# recorded plate, which is never as crisp as the plates it was set for
+READ_MIN_CONFIDENCE = 0.5
+# room kept around a found plate so its edge letters aren't cut off
+PLATE_MARGIN = 0.15
 
 
 @dataclass
@@ -102,10 +110,12 @@ def encode_images(images: list[np.ndarray]) -> list[str]:
     encoded: list[str] = []
 
     for image in images[:MAX_READ_IMAGES]:
-        height = image.shape[0]
+        # keep the plate big: the boxed area is often a whole bumper, and
+        # shrinking that to plate height left letters only a few pixels tall
+        side = max(image.shape[:2])
 
-        if height > READ_HEIGHT * 2:
-            shrink = READ_HEIGHT * 2 / height
+        if side > MAX_SEND_SIDE:
+            shrink = MAX_SEND_SIDE / side
             image = cv2.resize(
                 image, None, fx=shrink, fy=shrink, interpolation=cv2.INTER_AREA
             )
@@ -139,6 +149,51 @@ def request_reads(
     return [(str(text), float(score)) for text, score in response.get("reads", [])]
 
 
+def find_plate(processor: Any, camera: str, image: np.ndarray) -> np.ndarray | None:
+    """Cut the plate out of a boxed area with the plate finder model.
+
+    Returns None when no plate is found, so the whole area is read instead.
+    """
+    box = processor._detect_license_plate(camera, image)
+
+    if not isinstance(box, (tuple, list)) or len(box) != 4:
+        return None
+
+    height, width = image.shape[:2]
+    left, top, right, bottom = (int(v) for v in box)
+    margin_x = int((right - left) * PLATE_MARGIN)
+    margin_y = int((bottom - top) * PLATE_MARGIN)
+    left, top = max(0, left - margin_x), max(0, top - margin_y)
+    right, bottom = min(width, right + margin_x), min(height, bottom + margin_y)
+
+    if right - left < 8 or bottom - top < 4:
+        return None
+
+    plate = image[top:bottom, left:right]
+
+    if plate.shape[0] < READ_HEIGHT:
+        grow = READ_HEIGHT / plate.shape[0]
+        plate = cv2.resize(plate, None, fx=grow, fy=grow, interpolation=cv2.INTER_CUBIC)
+
+    return plate
+
+
+def _read_one(
+    processor: Any, camera: str, image: np.ndarray, index: int
+) -> tuple[str, float] | None:
+    texts, confidences, areas = processor._process_license_plate(
+        camera, "enhance", image, index, recognition_threshold=READ_MIN_CONFIDENCE
+    )
+
+    if not texts:
+        return None
+
+    # the biggest text in the picture is the one the user boxed
+    best = int(np.argmax(areas)) if areas else 0
+    scores = confidences[best] if best < len(confidences) else []
+    return texts[best], float(np.mean(scores)) if scores else 0.0
+
+
 def handle_read_text(processor: Any, data: dict[str, Any]) -> dict[str, Any]:
     """Read text from each image, in the embeddings process.
 
@@ -160,16 +215,15 @@ def handle_read_text(processor: Any, data: dict[str, Any]) -> dict[str, Any]:
         if image is None:
             continue
 
-        texts, confidences, areas = processor._process_license_plate(
-            camera, "enhance", image, index
-        )
+        # reading just the plate stops grille badges and bumper edges being
+        # taken for text; fall back to the whole area if no plate is found
+        plate = find_plate(processor, camera, image)
+        read = _read_one(processor, camera, plate, index) if plate is not None else None
 
-        if not texts:
-            continue
+        if read is None:
+            read = _read_one(processor, camera, image, index)
 
-        # the biggest text in the picture is the one the user boxed
-        best = int(np.argmax(areas)) if areas else 0
-        scores = confidences[best] if best < len(confidences) else []
-        reads.append((texts[best], float(np.mean(scores)) if scores else 0.0))
+        if read is not None:
+            reads.append(read)
 
     return {"success": True, "reads": reads}
