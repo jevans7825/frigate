@@ -28,6 +28,7 @@ from frigate.api import (
     motion_search,
     notices,
     notification,
+    plate_zoom,
     preview,
     property_map,
     record,
@@ -163,6 +164,7 @@ def create_fastapi_app(
     app.include_router(household.router)
     app.include_router(smart_detection.router)
     app.include_router(property_map.router)
+    app.include_router(plate_zoom.router)
     # before the media router, so /share/<token>/... is not read as a camera
     app.include_router(video_tools.router)
     # before the events router, so /events/notes is not read as an event id

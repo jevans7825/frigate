@@ -1,0 +1,158 @@
+"""Configuration for plate zoom (fork addition).
+
+Plate zoom uses a PTZ camera's optical zoom to take a close-up of a car that
+stops in view, so its plate can be read, then sends the camera back home.
+"""
+
+from enum import Enum
+
+from pydantic import Field
+
+from .base import FrigateBaseModel
+
+__all__ = ["PlateZoomCameraConfig", "PlateZoomConfig", "PlateZoomModeEnum"]
+
+
+class PlateZoomModeEnum(str, Enum):
+    absolute = "absolute"
+    relative = "relative"
+
+
+class PlateZoomCameraConfig(FrigateBaseModel):
+    enabled: bool = Field(
+        default=True,
+        title="Enable",
+        description="Zoom in on stopped cars on this camera.",
+    )
+    labels: list[str] = Field(
+        default_factory=lambda: ["car"],
+        title="Labels",
+        description="Object labels to zoom in on.",
+    )
+    zones: list[str] = Field(
+        default_factory=list,
+        title="Zones",
+        description="Only zoom in on objects in one of these zones, such as a street zone. Leave empty for anywhere in view.",
+    )
+    stopped_seconds: float = Field(
+        default=5.0,
+        ge=1.0,
+        le=600.0,
+        title="Stopped for",
+        description="Seconds a car must stay put before the camera zooms in on it.",
+    )
+    return_preset: str | None = Field(
+        default=None,
+        title="Home preset",
+        description="ONVIF preset the camera returns to after each close-up. Defaults to the autotracking return preset, which is 'home' unless changed.",
+    )
+    zoom_mode: PlateZoomModeEnum = Field(
+        default=PlateZoomModeEnum.absolute,
+        title="Zoom mode",
+        description="How zoom is sent to the camera: absolute (the camera's own zoom scale, most cameras) or relative (zoom together with the pan and tilt move).",
+    )
+    optical_zoom: float = Field(
+        default=4.0,
+        ge=1.0,
+        le=60.0,
+        title="Optical zoom",
+        description="The camera's most optical zoom, such as 4 for a 4x lens. Used to work out how far to zoom.",
+    )
+    max_zoom: float = Field(
+        default=1.0,
+        gt=0.0,
+        le=1.0,
+        title="Most zoom",
+        description="Share of the camera's zoom range to use at most, from 0 to 1.",
+    )
+    target_width: float = Field(
+        default=0.5,
+        gt=0.05,
+        le=1.0,
+        title="Close-up size",
+        description="How wide the car should be in the close-up, as a share of the frame width.",
+    )
+    settle_seconds: float = Field(
+        default=1.5,
+        ge=0.0,
+        le=10.0,
+        title="Settle time",
+        description="Seconds to wait after the camera stops moving, for focus and exposure to catch up.",
+    )
+    frames: int = Field(
+        default=4,
+        ge=1,
+        le=10,
+        title="Frames",
+        description="Close-up frames to grab. The sharpest is kept and all are read for the plate vote.",
+    )
+    stream: str | None = Field(
+        default=None,
+        title="Stream",
+        description="go2rtc stream to grab the close-up from. Defaults to a go2rtc stream with the camera's name, then the camera's record input.",
+    )
+    cooldown: int = Field(
+        default=120,
+        ge=10,
+        le=86400,
+        title="Cooldown",
+        description="Seconds between two close-ups on this camera.",
+    )
+    max_per_hour: int = Field(
+        default=10,
+        ge=1,
+        le=120,
+        title="Most per hour",
+        description="The most close-ups on this camera in one hour, so a busy street doesn't keep the camera zoomed in.",
+    )
+    repeat_minutes: int = Field(
+        default=60,
+        ge=0,
+        le=1440,
+        title="Same spot wait",
+        description="Minutes before a car in the same spot is zoomed in on again. Stops a parked car being zoomed in on each time it is tracked again.",
+    )
+    hold_labels: list[str] = Field(
+        default_factory=lambda: ["person"],
+        title="Hold for",
+        description="Don't zoom in while one of these objects is moving in view, so the normal view keeps watching them.",
+    )
+    manual_hold: int = Field(
+        default=300,
+        ge=0,
+        le=3600,
+        title="Manual hold",
+        description="Seconds to wait after someone moves the camera by hand before zooming in again.",
+    )
+
+
+class PlateZoomConfig(FrigateBaseModel):
+    enabled: bool = Field(
+        default=False,
+        title="Enable plate zoom",
+        description="Zoom PTZ cameras in on stopped cars to take a close-up of the plate.",
+    )
+    cameras: dict[str, PlateZoomCameraConfig] = Field(
+        default_factory=dict,
+        title="Cameras",
+        description="PTZ cameras that zoom in on stopped cars, with their settings.",
+    )
+    read_plate: bool = Field(
+        default=True,
+        title="Read plate",
+        description="Read the plate in each close-up with the license plate recognition models. Needs license plate recognition turned on.",
+    )
+    min_confidence: float = Field(
+        default=0.6,
+        ge=0.0,
+        le=1.0,
+        title="Plate confidence",
+        description="Least vote share a read needs before it is set as the tracked object's plate.",
+    )
+    keep_days: int = Field(
+        default=30,
+        ge=1,
+        le=365,
+        title="Keep for",
+        description="Days to keep close-ups.",
+    )

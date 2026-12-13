@@ -17,6 +17,7 @@ from frigate.api.auth import (
 from frigate.api.defs.tags import Tags
 from frigate.config import FrigateConfig
 from frigate.models import Event, SmartAlert, ZoneOccupancy
+from frigate.plate_zoom import note_follow
 from frigate.smart_detection import get_monitor
 from frigate.smart_detection.follow import recorded_track
 from frigate.smart_detection.occupancy import fill_history
@@ -384,6 +385,8 @@ def follow(request: Request, camera_name: str) -> JSONResponse:
             status_code=404,
         )
 
+    # plate zoom holds the camera still while a live view follows on it
+    note_follow(camera_name)
     labels = config.smart_detection.virtual_ptz.labels
     monitor = get_monitor()
     objects = monitor.tracked_objects(camera_name) if monitor else []

@@ -126,6 +126,7 @@ def require_admin_by_default():
         "/share/",  # /share/{token} public clip links, the token grants access
         "/smart/",  # fork insights; camera-scoped, /smart/models enforces admin
         "/property-map",  # fork map; camera-scoped, edits enforce admin
+        "/plate-zoom",  # fork PTZ close-ups; camera-scoped, status/test enforce admin
     )
 
     async def admin_checker(request: Request):
