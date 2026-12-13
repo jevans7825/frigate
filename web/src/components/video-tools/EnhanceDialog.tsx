@@ -25,7 +25,13 @@ type EnhancedImage = {
   ai: boolean;
 };
 
-type PlateCandidate = { text: string; confidence: number; votes: number };
+type PlateCandidate = {
+  text: string;
+  confidence: number;
+  votes: number;
+  known_name?: string | null;
+  known_plate?: string | null;
+};
 
 type Reading =
   | { state: "loading" }
@@ -402,6 +408,14 @@ export default function EnhanceDialog({
                           percent: Math.round(candidate.confidence * 100),
                         })}
                       </span>
+                      {candidate.known_name && (
+                        <span className="text-primary">
+                          {t("enhance.read.known", {
+                            name: candidate.known_name,
+                            plate: candidate.known_plate,
+                          })}
+                        </span>
+                      )}
                     </div>
                   ))}
                 </>

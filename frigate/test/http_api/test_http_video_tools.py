@@ -206,6 +206,27 @@ class TestHttpVideoTools(BaseTestHttp):
         # the combined picture plus each lined up frame
         self.assertEqual(len(requested.call_args.args[2]), body["frames_read"])
 
+    def test_read_text_names_known_plates(self):
+        self.minimal_config["lpr"] = {
+            "enabled": True,
+            "known_plates": {"Captiva": ["BMI94M"]},
+        }
+        app = self.create_app()
+        reads = [("BM1-94M", 0.8), ("8M194M", 0.7), ("BM194M", 0.75)]
+
+        with (
+            patch("frigate.api.video_tools.request_reads", return_value=reads),
+            AuthTestClient(app) as client,
+        ):
+            response = client.get(
+                f"/front_door/recordings/{SEGMENT_START + 3}/read_text"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        best = response.json()["candidates"][0]
+        self.assertEqual(best["text"], "BM194M")
+        self.assertEqual(best["known_name"], "Captiva")
+
     def test_read_text_when_reader_is_busy(self):
         self.minimal_config["lpr"] = {"enabled": True}
         app = self.create_app()

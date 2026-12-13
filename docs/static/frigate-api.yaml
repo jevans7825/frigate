@@ -5330,7 +5330,7 @@ paths:
       description: |-
         **Access:** Authenticated user with access to the referenced camera.
 
-        Enhances the boxed area like enhanced.jpg, then reads the text in each lined up frame with the license plate recognition models and votes on the result. Needs license plate recognition turned on. AI upscaling is never used for reading, since it can invent letters.
+        Enhances the boxed area like enhanced.jpg, then reads the text in each lined up frame with the license plate recognition models and votes on the result. Candidates that match a known plate carry its name. Needs license plate recognition turned on. AI upscaling is never used for reading, since it can invent letters.
       operationId: read_text__camera_name__recordings__frame_time__read_text_get
       parameters:
         - name: camera_name
