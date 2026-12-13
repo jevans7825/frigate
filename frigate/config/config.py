@@ -78,6 +78,7 @@ from .household import HouseholdConfig
 from .logger import LoggerConfig
 from .mqtt import MqttConfig
 from .network import NetworkingConfig
+from .plate_zoom import PlateZoomConfig
 from .profile import ProfileDefinitionConfig
 from .property_map import PropertyMapConfig
 from .proxy import ProxyConfig
@@ -739,6 +740,12 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=PropertyMapConfig,
         title="Property map",
         description="Cross-camera tracking and the sound locator, which use the camera layout drawn on the property map.",
+    )
+
+    plate_zoom: PlateZoomConfig = Field(
+        default_factory=PlateZoomConfig,
+        title="Plate zoom",
+        description="PTZ close-ups of stopped cars, so their plates can be read.",
     )
 
     widgets: WidgetsConfig = Field(

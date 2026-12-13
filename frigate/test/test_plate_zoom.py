@@ -1,0 +1,587 @@
+"""Tests for plate zoom: stop detection, rate limits, zoom planning, and the controller."""
+
+import multiprocessing as mp
+import os
+import tempfile
+import unittest
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+import numpy as np
+from peewee import SqliteDatabase
+from peewee_migrate import Router
+
+import frigate.plate_zoom as plate_zoom_module
+import frigate.plate_zoom.controller as controller_module
+from frigate.config import FrigateConfig
+from frigate.config.plate_zoom import PlateZoomCameraConfig, PlateZoomModeEnum
+from frigate.models import PlateZoom
+from frigate.plate_zoom.capture import crop_share, stream_url
+from frigate.plate_zoom.controller import PlateZoomController, Position
+from frigate.plate_zoom.planner import (
+    RateLimiter,
+    StopWatcher,
+    ZoomPlan,
+    estimated_plate_width,
+    plan_zoom,
+)
+from frigate.video_tools.plate_reader import Candidate
+
+START = 1_000_000.0
+WIDTH = 1280
+HEIGHT = 720
+
+
+def _car(
+    object_id: str = "car1",
+    box: list[int] | None = None,
+    label: str = "car",
+    zones: list[str] | None = None,
+    stationary: bool = True,
+) -> dict[str, Any]:
+    return {
+        "id": object_id,
+        "label": label,
+        "box": box or [600, 340, 680, 380],
+        "current_zones": zones or [],
+        "false_positive": False,
+        "stationary": stationary,
+        "plate": None,
+    }
+
+
+class TestStopWatcher(unittest.TestCase):
+    def test_car_counts_as_stopped_after_holding_still(self):
+        watcher = StopWatcher(WIDTH)
+
+        self.assertEqual(watcher.update([_car()], START, 5), [])
+        self.assertEqual(watcher.update([_car()], START + 3, 5), [])
+        stopped = watcher.update([_car(box=[601, 341, 681, 381])], START + 5, 5)
+
+        self.assertEqual([o["id"] for o in stopped], ["car1"])
+
+    def test_moving_car_restarts_the_wait(self):
+        watcher = StopWatcher(WIDTH)
+
+        watcher.update([_car()], START, 5)
+        # drove 100 px along the street
+        watcher.update([_car(box=[700, 340, 780, 380])], START + 4, 5)
+
+        self.assertEqual(
+            watcher.update([_car(box=[700, 340, 780, 380])], START + 6, 5), []
+        )
+        self.assertEqual(
+            len(watcher.update([_car(box=[700, 340, 780, 380])], START + 9, 5)), 1
+        )
+
+    def test_forgets_cars_that_leave(self):
+        watcher = StopWatcher(WIDTH)
+        watcher.update([_car()], START, 5)
+        watcher.update([], START + 1, 5)
+
+        self.assertEqual(watcher.still, {})
+
+
+class TestRateLimiter(unittest.TestCase):
+    def setUp(self):
+        self.limiter = RateLimiter(cooldown=120, max_per_hour=3, repeat_seconds=3600)
+
+    def test_cooldown_between_closeups(self):
+        self.limiter.record(START, "a", (0, 0, 10, 10))
+
+        self.assertEqual(
+            self.limiter.blocked(START + 60, "b", (500, 0, 510, 10)), "cooldown"
+        )
+        self.assertIsNone(self.limiter.blocked(START + 121, "b", (500, 0, 510, 10)))
+
+    def test_same_object_only_once(self):
+        self.limiter.record(START, "a", (0, 0, 10, 10))
+
+        self.assertEqual(
+            self.limiter.blocked(START + 500, "a", (200, 0, 210, 10)), "already_zoomed"
+        )
+
+    def test_same_spot_waits(self):
+        # a parked car tracked again gets a new id but sits in the same spot
+        self.limiter.record(START, "a", (100, 100, 200, 150))
+
+        self.assertEqual(
+            self.limiter.blocked(START + 600, "b", (102, 101, 201, 151)), "same_spot"
+        )
+        self.assertIsNone(self.limiter.blocked(START + 3601, "b", (102, 101, 201, 151)))
+
+    def test_hourly_limit(self):
+        for i in range(3):
+            self.limiter.record(
+                START + i * 200, f"o{i}", (i * 100, 0, i * 100 + 10, 10)
+            )
+
+        self.assertEqual(
+            self.limiter.blocked(START + 800, "x", (900, 0, 910, 10)), "hourly_limit"
+        )
+        self.assertIsNone(self.limiter.blocked(START + 3700, "x", (900, 0, 910, 10)))
+
+
+class TestPlanZoom(unittest.TestCase):
+    def setUp(self):
+        self.camera = PlateZoomCameraConfig(optical_zoom=4.0, target_width=0.5)
+
+    def test_centers_and_zooms_on_a_far_car(self):
+        # 128 px wide car, right of center and a bit high
+        plan = plan_zoom((896, 252, 1024, 324), WIDTH, HEIGHT, self.camera, True)
+
+        assert isinstance(plan, ZoomPlan)
+        self.assertAlmostEqual(plan.pan, 0.5, places=3)
+        self.assertAlmostEqual(plan.tilt, 0.2, places=3)
+        # wants 5x, the lens only has 4x
+        self.assertEqual(plan.magnification, 4.0)
+        self.assertEqual(plan.zoom, 1.0)
+        # the car is expected in the middle of the close-up
+        self.assertAlmostEqual((plan.crop[0] + plan.crop[2]) / 2, 0.5, places=3)
+        self.assertTrue(plan.centers)
+
+    def test_zoom_level_scales_with_the_lens(self):
+        # 256 px wide: needs 2.5x of a 4x lens
+        plan = plan_zoom((512, 340, 768, 400), WIDTH, HEIGHT, self.camera, True)
+
+        assert isinstance(plan, ZoomPlan)
+        self.assertEqual(plan.magnification, 2.5)
+        self.assertAlmostEqual(plan.zoom, 0.5, places=3)
+
+    def test_max_zoom_caps_the_level(self):
+        camera = PlateZoomCameraConfig(optical_zoom=4.0, max_zoom=0.5)
+        plan = plan_zoom((600, 340, 680, 380), WIDTH, HEIGHT, camera, True)
+
+        assert isinstance(plan, ZoomPlan)
+        self.assertEqual(plan.zoom, 0.5)
+        self.assertEqual(plan.magnification, 2.5)
+
+    def test_big_car_needs_no_zoom(self):
+        self.assertEqual(
+            plan_zoom((200, 200, 900, 600), WIDTH, HEIGHT, self.camera, True),
+            "close_enough",
+        )
+
+    def test_tiny_car_is_too_far(self):
+        self.assertEqual(
+            plan_zoom((600, 340, 610, 345), WIDTH, HEIGHT, self.camera, True), "too_far"
+        )
+
+    def test_without_centering_zoom_keeps_the_car_in_view(self):
+        # car near the right edge: zooming on the center would push it out
+        plan = plan_zoom((1100, 340, 1180, 380), WIDTH, HEIGHT, self.camera, False)
+        self.assertEqual(plan, "cannot_center")
+
+        # a car near the middle can still be zoomed on
+        plan = plan_zoom((660, 340, 740, 380), WIDTH, HEIGHT, self.camera, False)
+        assert isinstance(plan, ZoomPlan)
+        self.assertFalse(plan.centers)
+        self.assertEqual((plan.pan, plan.tilt), (0.0, 0.0))
+        # all of the car stays inside the close-up
+        self.assertLessEqual(
+            0.5 + (700 / WIDTH - 0.5 + 40 / WIDTH) * plan.magnification, 1.0
+        )
+
+    def test_plate_width_estimate(self):
+        # car 128 of 1280 px, 4x, 2560 px close-up: car 1024 px, plate ~256
+        self.assertEqual(estimated_plate_width((0, 0, 128, 10), WIDTH, 4.0, 2560), 256)
+
+
+class TestCapture(unittest.TestCase):
+    def test_crop_share(self):
+        image = np.zeros((100, 200, 3), np.uint8)
+        self.assertEqual(crop_share(image, (0.25, 0.5, 0.75, 1.0)).shape, (50, 100, 3))
+
+    def test_prefers_go2rtc_restream(self):
+        config = _config(go2rtc={"streams": {"front": ["rtsp://cam/main"]}})
+        camera = config.cameras["front"]
+
+        self.assertEqual(
+            stream_url(config, camera, None), "rtsp://127.0.0.1:8554/front"
+        )
+        self.assertEqual(
+            stream_url(config, camera, "front_main"), "rtsp://127.0.0.1:8554/front_main"
+        )
+
+    def test_falls_back_to_record_input(self):
+        config = _config()
+        self.assertEqual(
+            stream_url(config, config.cameras["front"], None), "rtsp://10.0.0.1/main"
+        )
+
+
+def _config(**extra: Any) -> FrigateConfig:
+    return FrigateConfig(
+        mqtt={"host": "mqtt"},
+        cameras={
+            "front": {
+                "ffmpeg": {
+                    "inputs": [
+                        {"path": "rtsp://10.0.0.1/sub", "roles": ["detect"]},
+                        {"path": "rtsp://10.0.0.1/main", "roles": ["record"]},
+                    ]
+                },
+                "detect": {"width": WIDTH, "height": HEIGHT, "fps": 5},
+                "onvif": {"host": "10.0.0.1"},
+                "zones": {"street": {"coordinates": "0,0,1280,0,1280,720,0,720"}},
+            }
+        },
+        **extra,
+    )
+
+
+class FakeDriver:
+    """A PTZ camera that records what it was told to do."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+        self.features_list = ["pt", "zoom", "pt-r-fov", "zoom-a", "zoom-r"]
+        self.preset_list = ["home"]
+        self.home = Position(0.0, 0.0, 0.0, False)
+        self.here = Position(0.0, 0.0, 0.0, False)
+        # where preset moves end up; None means the real home
+        self.preset_lands: list[Position | None] = []
+
+    def ready(self, camera):
+        return True
+
+    def features(self, camera):
+        return self.features_list
+
+    def presets(self, camera):
+        return self.preset_list
+
+    def position(self, camera):
+        return self.here
+
+    def wait_stopped(self, camera, stop_event):
+        return self.here
+
+    def move_relative(self, camera, pan, tilt, zoom):
+        self.calls.append(("relative", pan, tilt, zoom))
+        self.here = Position(pan, tilt, self.here.zoom, False)
+
+    def zoom_absolute(self, camera, zoom):
+        self.calls.append(("absolute", zoom))
+        self.here = Position(self.here.pan, self.here.tilt, zoom, False)
+
+    def goto_preset(self, camera, preset):
+        self.calls.append(("preset", preset))
+        land = self.preset_lands.pop(0) if self.preset_lands else None
+        self.here = land or self.home
+
+    def mark_stopped(self, camera):
+        self.calls.append(("stopped",))
+
+
+class FakeFrames:
+    def __init__(self) -> None:
+        self.objects: list[dict[str, Any]] = []
+        self.frame_time = START
+
+    def get_current_frame(self, camera, draw_options={}):
+        return np.full((HEIGHT, WIDTH, 3), 128, np.uint8)
+
+    def get_current_frame_time(self, camera):
+        return self.frame_time
+
+    def get_tracked_objects(self, camera):
+        return [dict(o) for o in self.objects]
+
+
+class TestController(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        snapshot_dir = os.path.join(self.tmp.name, "plate_zoom")
+        dir_patch = patch.object(controller_module, "SNAPSHOT_DIR", snapshot_dir)
+        dir_patch.start()
+        self.addCleanup(dir_patch.stop)
+
+        self.db = SqliteDatabase(":memory:")
+        PlateZoom.bind(self.db)
+        router = Router(self.db, migrate_dir="migrations", ignore=["basemodel"])
+        router.run_one("044_fork_plate_zoom", router.migrator, fake=False)
+
+        # time.time() drives the stop wait, so pin it to the fake frame time
+        self.now = START
+        time_patch = patch.object(
+            controller_module.time, "time", side_effect=lambda: self.now
+        )
+        time_patch.start()
+        self.addCleanup(time_patch.stop)
+
+        grab_patch = patch.object(
+            controller_module,
+            "grab_frames",
+            lambda path, url, count: [
+                np.full((1440, 2560, 3), i * 20, np.uint8) for i in range(count)
+            ],
+        )
+        grab_patch.start()
+        self.addCleanup(grab_patch.stop)
+
+        self.config = _config(
+            lpr={"enabled": True},
+            plate_zoom={
+                "enabled": True,
+                "cameras": {"front": {"zones": ["street"], "settle_seconds": 0}},
+            },
+        )
+        self.frames = FakeFrames()
+        self.driver = FakeDriver()
+        self.autotracker = SimpleNamespace(tracked_object={}, tracked_object_history={})
+        self.controller = PlateZoomController(
+            self.config,
+            self.frames,
+            None,
+            {},
+            self.autotracker,
+            mp.Event(),
+            driver=self.driver,  # type: ignore[arg-type]
+        )
+        self.reads: list[Any] = [Candidate("AB12CDE", 0.8, 3)]
+        self.controller._read = lambda camera, crops: self.reads  # type: ignore[method-assign]
+        self.plates: list[tuple] = []
+        self.controller._set_plate = lambda *args: self.plates.append(args)  # type: ignore[method-assign]
+
+        plate_zoom_module._manual_moves.clear()
+        plate_zoom_module._follows.clear()
+
+    def step(self, seconds: float) -> None:
+        self.now += seconds
+        self.frames.frame_time = self.now
+        self.controller.check_camera("front", self.now)
+
+    def park(self) -> None:
+        self.frames.objects = [_car(zones=["street"])]
+        self.step(0)
+        self.step(6)
+
+    def test_zooms_on_parked_car_reads_plate_and_returns_home(self):
+        self.park()
+
+        self.assertEqual(
+            [c[0] for c in self.driver.calls],
+            ["relative", "absolute", "preset", "stopped"],
+        )
+        self.assertEqual(self.driver.calls[2], ("preset", "home"))
+        self.assertEqual(self.plates, [("car1", "AB12CDE", 0.8)])
+
+        row = PlateZoom.get()
+        self.assertEqual(
+            (row.event_id, row.status, row.plate), ("car1", "read", "AB12CDE")
+        )
+        self.assertTrue(os.path.isfile(row.snapshot))
+        self.assertTrue(os.path.isfile(row.snapshot.replace(".jpg", "-car.jpg")))
+        self.assertGreater(row.plate_width, 100)
+        self.assertEqual(self.controller.states["front"].state, "idle")
+        self.assertFalse(os.path.exists(self.controller._marker("front")))
+
+    def test_waits_until_the_car_has_stopped(self):
+        self.frames.objects = [_car(zones=["street"])]
+        self.step(0)
+        self.step(3)
+
+        self.assertEqual(self.driver.calls, [])
+
+    def test_ignores_cars_outside_the_zones(self):
+        self.frames.objects = [_car(zones=["driveway"])]
+        self.step(0)
+        self.step(6)
+
+        self.assertEqual(self.driver.calls, [])
+
+    def test_skips_cars_with_a_plate_already(self):
+        car = _car(zones=["street"])
+        car["plate"] = "XY99ZZZ"
+        self.frames.objects = [car]
+        self.step(0)
+        self.step(6)
+
+        self.assertEqual(self.driver.calls, [])
+
+    def test_low_confidence_read_is_kept_but_not_set(self):
+        self.reads = [Candidate("AB12CDE", 0.3, 1)]
+        self.park()
+
+        self.assertEqual(self.plates, [])
+        self.assertEqual(PlateZoom.get().plate, "AB12CDE")
+
+    def test_holds_while_a_person_walks_by(self):
+        self.frames.objects = [
+            _car(zones=["street"]),
+            _car("p1", label="person", stationary=False, box=[10, 10, 40, 90]),
+        ]
+        self.step(0)
+        self.step(6)
+
+        self.assertEqual(self.driver.calls, [])
+        self.assertEqual(self.controller.states["front"].last_skip, "activity")
+
+    def test_holds_while_autotracking_an_object(self):
+        self.config.cameras["front"].onvif.autotracking.enabled = True
+        self.autotracker.tracked_object["front"] = object()
+        self.park()
+
+        self.assertEqual(self.driver.calls, [])
+        self.assertEqual(self.controller.states["front"].last_skip, "autotracking")
+
+    def test_pauses_and_restores_idle_autotracking(self):
+        autotracking = self.config.cameras["front"].onvif.autotracking
+        autotracking.enabled = True
+        seen = []
+        original = self.driver.zoom_absolute
+
+        def zoom(camera, level):
+            seen.append(autotracking.enabled)
+            original(camera, level)
+
+        self.driver.zoom_absolute = zoom  # type: ignore[method-assign]
+        self.park()
+
+        self.assertEqual(seen, [False])
+        self.assertTrue(autotracking.enabled)
+
+    def test_holds_after_a_manual_move_and_while_following(self):
+        plate_zoom_module.note_manual_move("front")
+        self.park()
+        self.assertEqual(self.controller.states["front"].last_skip, "manual_move")
+
+        plate_zoom_module._manual_moves.clear()
+        plate_zoom_module.note_follow("front")
+        self.step(1)
+        self.assertEqual(self.controller.states["front"].last_skip, "follow")
+        self.assertEqual(self.driver.calls, [])
+
+    def test_rate_limit_stops_a_second_closeup(self):
+        self.park()
+        calls = len(self.driver.calls)
+
+        self.frames.objects = [_car("car2", box=[100, 340, 180, 380], zones=["street"])]
+        self.step(1)
+        self.step(6)
+
+        self.assertEqual(len(self.driver.calls), calls)
+        self.assertEqual(self.controller.states["front"].last_skip, "cooldown")
+
+    def test_missing_preset_skips(self):
+        self.driver.preset_list = ["street"]
+        self.park()
+
+        self.assertEqual(self.driver.calls, [])
+        self.assertEqual(self.controller.states["front"].last_skip, "no_preset")
+
+    def test_relative_mode_zooms_with_the_pan(self):
+        self.config.plate_zoom.cameras["front"].zoom_mode = PlateZoomModeEnum.relative
+        self.park()
+
+        self.assertEqual([c[0] for c in self.driver.calls][:2], ["relative", "preset"])
+        self.assertGreater(self.driver.calls[0][3], 0)
+
+    def test_absolute_without_centering(self):
+        self.driver.features_list = ["zoom", "zoom-a"]
+        self.frames.objects = [_car(box=[620, 340, 700, 380], zones=["street"])]
+        self.step(0)
+        self.step(6)
+
+        self.assertEqual([c[0] for c in self.driver.calls][:2], ["absolute", "preset"])
+
+    def test_retries_when_it_does_not_get_home(self):
+        # learn home first
+        self.park()
+        self.driver.calls.clear()
+        self.now += 7200
+
+        # the first preset move stops short
+        self.driver.preset_lands = [Position(0.3, 0.1, 0.5, False)]
+        self.frames.objects = [_car("car2", box=[100, 340, 180, 380], zones=["street"])]
+        self.step(0)
+        self.step(6)
+
+        presets = [c for c in self.driver.calls if c[0] == "preset"]
+        self.assertEqual(len(presets), 2)
+        self.assertFalse(self.controller.states["front"].needs_return)
+
+    def test_keeps_trying_home_on_later_loops(self):
+        self.park()
+        self.driver.calls.clear()
+        self.now += 7200
+        far = [Position(0.3, 0.1, 0.5 + i / 10, False) for i in range(3)]
+        self.driver.preset_lands = list(far)
+        self.frames.objects = [_car("car2", box=[100, 340, 180, 380], zones=["street"])]
+        self.step(0)
+        self.step(6)
+
+        self.assertTrue(self.controller.states["front"].needs_return)
+        self.assertTrue(os.path.exists(self.controller._marker("front")))
+
+        # the next look sends it home again before anything else
+        self.driver.calls.clear()
+        self.step(1)
+        self.assertEqual(self.driver.calls[0], ("preset", "home"))
+        self.assertFalse(self.controller.states["front"].needs_return)
+        self.assertFalse(os.path.exists(self.controller._marker("front")))
+
+    def test_not_home_skips(self):
+        self.park()
+        self.now += 7200
+        self.driver.here = Position(0.4, 0.0, 0.0, False)
+        self.frames.objects = [_car("car2", box=[100, 340, 180, 380], zones=["street"])]
+        self.step(0)
+        self.step(6)
+
+        self.assertEqual(self.controller.states["front"].last_skip, "not_home")
+
+    def test_restart_after_crash_sends_camera_home(self):
+        os.makedirs(controller_module.SNAPSHOT_DIR, exist_ok=True)
+        with open(self.controller._marker("front"), "w") as f:
+            f.write("1")
+
+        controller = PlateZoomController(
+            self.config,
+            self.frames,
+            None,
+            {},
+            self.autotracker,
+            mp.Event(),
+            driver=self.driver,  # type: ignore[arg-type]
+        )
+        self.assertTrue(controller.states["front"].needs_return)
+        controller.check_camera("front", self.now)
+        self.assertEqual(self.driver.calls[0], ("preset", "home"))
+
+    def test_test_request_zooms_without_waiting(self):
+        self.frames.objects = [_car(zones=["street"])]
+        self.assertIsNone(self.controller.request("front"))
+        self.step(0)
+
+        self.assertIn(("preset", "home"), self.driver.calls)
+
+    def test_cleanup_deletes_old_closeups(self):
+        self.park()
+        row = PlateZoom.get()
+        self.controller.cleanup(self.now + 31 * 86400)
+
+        self.assertEqual(PlateZoom.select().count(), 0)
+        self.assertFalse(os.path.exists(row.snapshot))
+
+
+class TestConfig(unittest.TestCase):
+    def test_off_by_default(self):
+        config = _config()
+        self.assertFalse(config.plate_zoom.enabled)
+        self.assertEqual(config.plate_zoom.cameras, {})
+
+    def test_camera_settings(self):
+        config = _config(
+            plate_zoom={"enabled": True, "cameras": {"front": {"optical_zoom": 12}}}
+        )
+        camera = config.plate_zoom.cameras["front"]
+        self.assertEqual(camera.optical_zoom, 12)
+        self.assertEqual(camera.labels, ["car"])
+
+
+if __name__ == "__main__":
+    unittest.main()
