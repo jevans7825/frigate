@@ -158,7 +158,7 @@ def plan_zoom(
     frame_width: int,
     frame_height: int,
     camera: PlateZoomCameraConfig,
-    can_center: bool,
+    can_center: bool | tuple[bool, bool],
 ) -> ZoomPlan | str:
     """Work out how to frame a car, or why it isn't worth it.
 
@@ -168,11 +168,17 @@ def plan_zoom(
         frame_height: Detect frame height
         camera: The camera's plate zoom settings
         can_center: Whether the camera can pan and tilt by field of view, so
-            the car can be centered before zooming
+            the car can be centered before zooming, or (pan, tilt) for a
+            camera that can only aim one way
 
     Returns:
         The plan, or a short reason the car is skipped
     """
+    if isinstance(can_center, tuple):
+        center_x, center_y = can_center
+    else:
+        center_x = center_y = can_center
+
     width = (box[2] - box[0]) / frame_width
     height = (box[3] - box[1]) / frame_height
     cx, cy = _center(box)
@@ -191,12 +197,13 @@ def plan_zoom(
     most = 1 + (camera.optical_zoom - 1) * camera.max_zoom
     magnification = min(wanted, most)
 
-    if not can_center:
-        # zooming in on the frame center pushes an off-center car out of
-        # view, so only zoom as far as keeps all of it in the picture
-        fit_x = 0.5 / (abs(offset_x) + width / 2)
-        fit_y = 0.5 / (abs(offset_y) + height / 2)
-        magnification = min(magnification, fit_x, fit_y)
+    # zooming in on the frame center pushes an off-center car out of view,
+    # so on an axis that can't be aimed, only zoom as far as keeps it all in
+    if not center_x:
+        magnification = min(magnification, 0.5 / (abs(offset_x) + width / 2))
+
+    if not center_y:
+        magnification = min(magnification, 0.5 / (abs(offset_y) + height / 2))
 
     if magnification < 1.5:
         return "cannot_center"
@@ -208,11 +215,8 @@ def plan_zoom(
 
     zoom = round(min(max(zoom, 0.0), camera.max_zoom), 3)
 
-    if can_center:
-        expect_x, expect_y = 0.5, 0.5
-    else:
-        expect_x = 0.5 + offset_x * magnification
-        expect_y = 0.5 + offset_y * magnification
+    expect_x = 0.5 if center_x else 0.5 + offset_x * magnification
+    expect_y = 0.5 if center_y else 0.5 + offset_y * magnification
 
     half_w = min(width * magnification * CROP_MARGIN, 1.0) / 2
     half_h = min(height * magnification * CROP_MARGIN, 1.0) / 2
@@ -224,12 +228,12 @@ def plan_zoom(
     )
 
     return ZoomPlan(
-        pan=round(offset_x * 2, 4) if can_center else 0.0,
-        tilt=round(-offset_y * 2, 4) if can_center else 0.0,
+        pan=round(offset_x * 2, 4) if center_x else 0.0,
+        tilt=round(-offset_y * 2, 4) if center_y else 0.0,
         magnification=round(magnification, 2),
         zoom=zoom,
         crop=crop,
-        centers=can_center,
+        centers=center_x or center_y,
     )
 
 

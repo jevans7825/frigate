@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 MIN_SHIFT = 0.01
 # phase correlation answers weaker than this are guesses
 MIN_RESPONSE = 0.05
+# features looked for in each frame, and the matches that must agree
+FEATURES = 1500
+MIN_MATCHES = 15
 # moves shorter than this aren't worth sending
 MIN_MOVE_S = 0.03
 # moves longer than this would overshoot anything still in view
@@ -62,9 +65,51 @@ def to_gray(frame: np.ndarray) -> np.ndarray:
     return gray.astype(np.float32)
 
 
+def _feature_shift(a: np.ndarray, b: np.ndarray) -> tuple[float, float] | None:
+    """How far the frame center moved, from matched features.
+
+    Copes with the picture turning as well as sliding, which is what panning
+    a camera that looks steeply down does.
+    """
+    orb = cv2.ORB_create(nfeatures=FEATURES)  # type: ignore[attr-defined]
+    a8 = a.astype(np.uint8)
+    b8 = b.astype(np.uint8)
+    keys_a, desc_a = orb.detectAndCompute(a8, None)
+    keys_b, desc_b = orb.detectAndCompute(b8, None)
+
+    if desc_a is None or desc_b is None:
+        return None
+
+    matches = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True).match(desc_a, desc_b)
+
+    if len(matches) < MIN_MATCHES:
+        return None
+
+    src = np.array([keys_a[m.queryIdx].pt for m in matches], dtype=np.float32)
+    dst = np.array([keys_b[m.trainIdx].pt for m in matches], dtype=np.float32)
+    # moving cars and people disagree with the camera's own move, and
+    # RANSAC leaves them out
+    transform, inliers = cv2.estimateAffinePartial2D(
+        src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0
+    )
+
+    if transform is None or inliers is None or int(inliers.sum()) < MIN_MATCHES:
+        return None
+
+    height, width = a.shape[:2]
+    center = np.array([width / 2, height / 2, 1.0])
+    moved = transform @ center
+    return (
+        float(moved[0] - center[0]) / width,
+        float(moved[1] - center[1]) / height,
+    )
+
+
 def measure_shift(before: np.ndarray, after: np.ndarray) -> tuple[float, float] | None:
     """How far the picture moved between two frames, as shares of the frame.
 
+    Matched features are tried first, since they cope with the picture
+    turning; phase correlation covers scenes with too little detail.
     Returns None when the frames don't line up well enough to say.
     """
     a = to_gray(before)
@@ -72,6 +117,11 @@ def measure_shift(before: np.ndarray, after: np.ndarray) -> tuple[float, float] 
 
     if a.shape != b.shape:
         return None
+
+    shift = _feature_shift(a, b)
+
+    if shift is not None:
+        return shift
 
     window = cv2.createHanningWindow((a.shape[1], a.shape[0]), cv2.CV_32F)
     (dx, dy), response = cv2.phaseCorrelate(a, b, window)

@@ -289,6 +289,14 @@ class ReolinkDriver:
             except OSError:
                 logger.warning("Plate zoom could not remove the old calibration")
 
+    def aim_axes(self, camera: str) -> tuple[bool, bool]:
+        """Whether the camera can aim (pan, tilt), from what it learned."""
+        calibration = self.calibration
+        return (
+            calibration is not None and calibration.pan is not None,
+            calibration is not None and calibration.tilt is not None,
+        )
+
     def aim_status(self) -> dict[str, Any]:
         calibration = self.calibration
         return {

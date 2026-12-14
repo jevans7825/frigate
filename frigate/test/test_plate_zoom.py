@@ -189,6 +189,23 @@ class TestPlanZoom(unittest.TestCase):
         self.assertEqual(estimated_plate_width((0, 0, 128, 10), WIDTH, 4.0, 2560), 256)
 
 
+class TestPlanZoomOneAxis(unittest.TestCase):
+    def test_tilts_but_does_not_pan_when_only_tilt_is_learned(self):
+        settings = PlateZoomCameraConfig(optical_zoom=4)
+        # a small car up near the top, left of center
+        box = (380, 20, 460, 60)
+        plan = plan_zoom(box, WIDTH, HEIGHT, settings, (False, True))
+
+        self.assertEqual(plan.pan, 0.0)
+        self.assertGreater(plan.tilt, 0.5)
+        # kept small enough that the car stays in the picture sideways
+        offset_x = (420 / WIDTH) - 0.5
+        self.assertLessEqual(
+            plan.magnification, 0.5 / (abs(offset_x) + 80 / WIDTH / 2) + 0.01
+        )
+        self.assertTrue(plan.centers)
+
+
 class TestCapture(unittest.TestCase):
     def test_crop_share(self):
         image = np.zeros((100, 200, 3), np.uint8)
@@ -797,6 +814,23 @@ class TestAim(unittest.TestCase):
         dx, dy = measure_shift(before, after)
         self.assertAlmostEqual(dx, 32 / 640, places=2)
         self.assertAlmostEqual(dy, 20 / 360, places=2)
+
+    def test_measures_a_turn_from_panning_down_at_the_street(self):
+        import cv2
+
+        from frigate.plate_zoom.aim import measure_shift
+
+        scene = _scene()
+        before = scene[400:760, 600:1240]
+        # panning a camera that looks steeply down turns the picture about a
+        # point below the frame instead of sliding it
+        pivot = (320.0, 900.0)
+        turn = cv2.getRotationMatrix2D(pivot, 6.0, 1.0)
+        after = cv2.warpAffine(before, turn, (640, 360))
+        center = turn @ np.array([320.0, 180.0, 1.0])
+        dx, dy = measure_shift(before, after)
+        self.assertAlmostEqual(dx, (center[0] - 320) / 640, places=2)
+        self.assertAlmostEqual(dy, (center[1] - 180) / 360, places=2)
 
     def test_fits_rate_and_lag(self):
         from frigate.plate_zoom.aim import fit_rate
