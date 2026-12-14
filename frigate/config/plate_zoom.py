@@ -107,6 +107,13 @@ class PlateZoomCameraConfig(FrigateBaseModel):
         title="Most zoom",
         description="Share of the camera's zoom range to use at most, from 0 to 1.",
     )
+    min_car_width: float = Field(
+        default=0.015,
+        ge=0.0,
+        le=1.0,
+        title="Smallest car",
+        description="Cars narrower than this share of the frame width are left alone. Raise it to only zoom in on cars that stop close by: far-off cars are too small to aim at reliably, and their plates rarely come out.",
+    )
     target_width: float = Field(
         default=0.5,
         gt=0.05,

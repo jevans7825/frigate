@@ -22,9 +22,6 @@ CROP_MARGIN = 1.6
 STILL_SHARE = 0.25
 # and always at least this share of the frame width
 STILL_FRAME_SHARE = 0.01
-# a car must be at least this share of the frame wide to be worth zooming;
-# smaller ones are too far away for the plate to come out even zoomed in
-MIN_WIDTH_SHARE = 0.015
 # boxes that overlap this much are the same parking spot
 SAME_SPOT_IOU = 0.5
 # or whose centers are closer than this share of the bigger box's longer
@@ -210,7 +207,8 @@ def plan_zoom(
     offset_x = cx / frame_width - 0.5
     offset_y = cy / frame_height - 0.5
 
-    if width < MIN_WIDTH_SHARE:
+    # smaller cars are too far away to aim at or for the plate to come out
+    if width < camera.min_car_width:
         return "too_far"
 
     wanted = camera.target_width / width

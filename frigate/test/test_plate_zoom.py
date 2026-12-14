@@ -226,6 +226,15 @@ class TestPlanZoomOneAxis(unittest.TestCase):
         self.assertTrue(plan.centers)
 
 
+class TestMinCarWidth(unittest.TestCase):
+    def test_far_off_cars_are_left_alone_when_only_close_ones_are_wanted(self):
+        settings = PlateZoomCameraConfig(optical_zoom=4, min_car_width=0.1)
+        far = (1180, 50, 1240, 90)
+        near = (500, 200, 700, 330)
+        self.assertEqual(plan_zoom(far, WIDTH, HEIGHT, settings, True), "too_far")
+        self.assertIsInstance(plan_zoom(near, WIDTH, HEIGHT, settings, True), ZoomPlan)
+
+
 class TestCapture(unittest.TestCase):
     def test_crop_share(self):
         image = np.zeros((100, 200, 3), np.uint8)
