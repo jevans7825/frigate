@@ -88,6 +88,26 @@ class TestRateLimiter(unittest.TestCase):
     def setUp(self):
         self.limiter = RateLimiter(cooldown=120, max_per_hour=3, repeat_seconds=3600)
 
+    def test_jittery_small_boxes_are_the_same_spot(self):
+        # a far-off parked car, tracked again with a slightly different box
+        self.limiter.record(START, "a", (850, 60, 888, 100))
+        self.assertEqual(
+            self.limiter.blocked(START + 600, "b", (862, 68, 896, 106)), "same_spot"
+        )
+        # a car one space along is not
+        self.assertIsNone(self.limiter.blocked(START + 600, "c", (780, 60, 818, 100)))
+
+    def test_spot_with_no_plate_is_left_longer(self):
+        self.limiter.record(START, "a", (100, 100, 200, 160))
+        self.limiter.hold((100, 100, 200, 160), START + 6 * 3600)
+        self.assertEqual(
+            self.limiter.blocked(START + 2 * 3600, "b", (102, 100, 202, 160)),
+            "same_spot",
+        )
+        self.assertIsNone(
+            self.limiter.blocked(START + 7 * 3600, "c", (102, 100, 202, 160))
+        )
+
     def test_cooldown_between_closeups(self):
         self.limiter.record(START, "a", (0, 0, 10, 10))
 
@@ -204,6 +224,15 @@ class TestPlanZoomOneAxis(unittest.TestCase):
             plan.magnification, 0.5 / (abs(offset_x) + 80 / WIDTH / 2) + 0.01
         )
         self.assertTrue(plan.centers)
+
+
+class TestMinCarWidth(unittest.TestCase):
+    def test_far_off_cars_are_left_alone_when_only_close_ones_are_wanted(self):
+        settings = PlateZoomCameraConfig(optical_zoom=4, min_car_width=0.1)
+        far = (1180, 50, 1240, 90)
+        near = (500, 200, 700, 330)
+        self.assertEqual(plan_zoom(far, WIDTH, HEIGHT, settings, True), "too_far")
+        self.assertIsInstance(plan_zoom(near, WIDTH, HEIGHT, settings, True), ZoomPlan)
 
 
 class TestCapture(unittest.TestCase):

@@ -800,8 +800,15 @@ class PlateZoomController(threading.Thread):
         row_id = f"{when:.3f}-{uuid.uuid4().hex[:8]}"
         width = self.config.cameras[camera].detect.width or 1
 
+        hold = self._settings(camera).no_plate_minutes
+
         if not frames:
             self._store(row_id, camera, obj, when, "failed", plan, 0, "", None)
+
+            if hold > 0:
+                # a car the aim keeps losing isn't worth moving for again soon
+                self.limiters[camera].hold(box, when + hold * 60)
+
             return
 
         best = sharpest(frames, plan.crop)
@@ -838,6 +845,9 @@ class PlateZoomController(threading.Thread):
             snapshot,
             candidates,
         )
+
+        if status == "no_plate" and hold > 0:
+            self.limiters[camera].hold(box, when + hold * 60)
 
         if candidates and candidates[0].confidence >= self.settings.min_confidence:
             self._set_plate(obj["id"], candidates[0].text, candidates[0].confidence)

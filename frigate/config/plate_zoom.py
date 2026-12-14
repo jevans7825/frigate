@@ -107,6 +107,13 @@ class PlateZoomCameraConfig(FrigateBaseModel):
         title="Most zoom",
         description="Share of the camera's zoom range to use at most, from 0 to 1.",
     )
+    min_car_width: float = Field(
+        default=0.015,
+        ge=0.0,
+        le=1.0,
+        title="Smallest car",
+        description="Cars narrower than this share of the frame width are left alone. Raise it to only zoom in on cars that stop close by: far-off cars are too small to aim at reliably, and their plates rarely come out.",
+    )
     target_width: float = Field(
         default=0.5,
         gt=0.05,
@@ -158,6 +165,13 @@ class PlateZoomCameraConfig(FrigateBaseModel):
         le=1440,
         title="Same spot wait",
         description="Minutes before a car in the same spot is zoomed in on again. Stops a parked car being zoomed in on each time it is tracked again.",
+    )
+    no_plate_minutes: int = Field(
+        default=360,
+        ge=0,
+        le=10080,
+        title="Wait after no plate",
+        description="Minutes before a spot whose close-up showed no plate is tried again. A car parked side-on shows no plate however often it is zoomed in on.",
     )
     hold_labels: list[str] = Field(
         default_factory=lambda: ["person"],

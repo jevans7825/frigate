@@ -22,11 +22,11 @@ CROP_MARGIN = 1.6
 STILL_SHARE = 0.25
 # and always at least this share of the frame width
 STILL_FRAME_SHARE = 0.01
-# a car must be at least this share of the frame wide to be worth zooming;
-# smaller ones are too far away for the plate to come out even zoomed in
-MIN_WIDTH_SHARE = 0.015
 # boxes that overlap this much are the same parking spot
 SAME_SPOT_IOU = 0.5
+# or whose centers are closer than this share of the bigger box's longer
+# side: small far-off boxes jitter too much between tracks to overlap well
+SAME_SPOT_CENTER = 0.75
 
 
 Box = tuple[int, int, int, int]
@@ -97,6 +97,7 @@ class RateLimiter:
     max_per_hour: int
     repeat_seconds: float
     times: deque[float] = field(default_factory=deque)
+    # parking spots recently zoomed in on, with when each may be tried again
     spots: list[tuple[Box, float]] = field(default_factory=list)
     done: dict[str, float] = field(default_factory=dict)
 
@@ -114,7 +115,7 @@ class RateLimiter:
             return "hourly_limit"
 
         for spot, _ in self.spots:
-            if box_iou(list(spot), list(box)) >= SAME_SPOT_IOU:
+            if same_spot(spot, box):
                 return "same_spot"
 
         return None
@@ -125,15 +126,36 @@ class RateLimiter:
         self.done[object_id] = now
 
         if self.repeat_seconds > 0:
-            self.spots.append((box, now))
+            self.spots.append((box, now + self.repeat_seconds))
+
+    def hold(self, box: Box, until: float) -> None:
+        """Leave a spot alone until a set time, such as after a failed read.
+
+        A car parked side-on shows no plate however often it is zoomed in
+        on, so a spot that gave nothing is left for longer.
+        """
+        self.spots = [(b, t) for b, t in self.spots if not same_spot(b, box)]
+        self.spots.append((box, until))
 
     def _forget(self, now: float) -> None:
         while self.times and now - self.times[0] > 3600:
             self.times.popleft()
 
-        self.spots = [(b, t) for b, t in self.spots if now - t < self.repeat_seconds]
+        self.spots = [(b, t) for b, t in self.spots if now < t]
         # object ids are only kept long enough to cover a long park
         self.done = {k: t for k, t in self.done.items() if now - t < 86400}
+
+
+def same_spot(a: Box, b: Box) -> bool:
+    """Whether two car boxes are the same parking spot."""
+    if box_iou(list(a), list(b)) >= SAME_SPOT_IOU:
+        return True
+
+    size = max(a[2] - a[0], a[3] - a[1], b[2] - b[0], b[3] - b[1])
+    distance = math.hypot(
+        (a[0] + a[2]) / 2 - (b[0] + b[2]) / 2, (a[1] + a[3]) / 2 - (b[1] + b[3]) / 2
+    )
+    return distance <= size * SAME_SPOT_CENTER
 
 
 @dataclass
@@ -185,7 +207,8 @@ def plan_zoom(
     offset_x = cx / frame_width - 0.5
     offset_y = cy / frame_height - 0.5
 
-    if width < MIN_WIDTH_SHARE:
+    # smaller cars are too far away to aim at or for the plate to come out
+    if width < camera.min_car_width:
         return "too_far"
 
     wanted = camera.target_width / width
