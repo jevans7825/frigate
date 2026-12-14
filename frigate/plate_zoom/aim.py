@@ -65,8 +65,8 @@ def to_gray(frame: np.ndarray) -> np.ndarray:
     return gray.astype(np.float32)
 
 
-def _feature_shift(a: np.ndarray, b: np.ndarray) -> tuple[float, float] | None:
-    """How far the frame center moved, from matched features.
+def _feature_transform(a: np.ndarray, b: np.ndarray) -> np.ndarray | None:
+    """The turn, scale and slide taking frame a to frame b, from features.
 
     Copes with the picture turning as well as sliding, which is what panning
     a camera that looks steeply down does.
@@ -94,6 +94,41 @@ def _feature_shift(a: np.ndarray, b: np.ndarray) -> tuple[float, float] | None:
     )
 
     if transform is None or inliers is None or int(inliers.sum()) < MIN_MATCHES:
+        return None
+
+    result: np.ndarray = transform
+    return result
+
+
+def track_point(
+    before: np.ndarray, after: np.ndarray, point: tuple[float, float]
+) -> tuple[float, float] | None:
+    """Where a point of the before frame is in the after frame.
+
+    Points are shares of the frame. Returns None when the frames can't be
+    matched, such as after a move too big to overlap.
+    """
+    a = to_gray(before)
+    b = to_gray(after)
+
+    if a.shape != b.shape:
+        return None
+
+    transform = _feature_transform(a, b)
+
+    if transform is None:
+        return None
+
+    height, width = a.shape[:2]
+    moved = transform @ np.array([point[0] * width, point[1] * height, 1.0])
+    return float(moved[0]) / width, float(moved[1]) / height
+
+
+def _feature_shift(a: np.ndarray, b: np.ndarray) -> tuple[float, float] | None:
+    """How far the frame center moved, from matched features."""
+    transform = _feature_transform(a, b)
+
+    if transform is None:
         return None
 
     height, width = a.shape[:2]
@@ -153,6 +188,40 @@ def fit_rate(samples: list[tuple[float, tuple[float, float]]]) -> AxisRate | Non
     along = (s1[0] * rate[0] + s1[1] * rate[1]) / speed_sq
     lag = min(max(t1 - along, -MAX_EARLY_STOP_S), t1)
     return AxisRate(rate=(round(rate[0], 5), round(rate[1], 5)), lag=round(lag, 4))
+
+
+def limit_moves(
+    calibration: Calibration, moves: list[tuple[str, float]], most: float
+) -> list[tuple[str, float]]:
+    """Shorten moves so the picture is expected to shift at most this far.
+
+    Keeps each step of a checked aim small enough that the frames before
+    and after it still overlap, even if the camera is faster than learned.
+    """
+    expected = 0.0
+
+    for op, seconds in moves:
+        axis = calibration.pan if op in ("Left", "Right") else calibration.tilt
+
+        if axis is not None:
+            run = max(seconds - axis.lag, 0.0)
+            expected = max(expected, float(np.hypot(*axis.rate)) * run)
+
+    if expected <= most:
+        return moves
+
+    scale = most / expected
+    limited = []
+
+    for op, seconds in moves:
+        axis = calibration.pan if op in ("Left", "Right") else calibration.tilt
+        lag = axis.lag if axis is not None else 0.0
+        duration = max(seconds - lag, 0.0) * scale + lag
+
+        if duration >= MIN_MOVE_S:
+            limited.append((op, round(duration, 3)))
+
+    return limited
 
 
 def plan_moves(

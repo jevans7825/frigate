@@ -33,6 +33,7 @@ from frigate.plate_zoom.planner import (
     estimated_plate_width,
     plan_zoom,
     relative_zoom,
+    shift_crop,
 )
 from frigate.smart_detection.monitor import SmartFrameSource
 from frigate.video_tools.plate_reader import request_reads, vote
@@ -718,12 +719,23 @@ class PlateZoomController(threading.Thread):
         self, camera: str, mode: PlateZoomModeEnum, plan: ZoomPlan
     ) -> list[np.ndarray]:
         settings = self._settings(camera)
+        driver = self._driver(camera)
 
-        if plan.centers:
-            self._driver(camera).move_relative(
-                camera, plan.pan, plan.tilt, relative_zoom(plan, mode)
+        if plan.centers and hasattr(driver, "aim_at"):
+            # aim in checked steps, for cameras whose moves are only timed
+            target = (0.5 + plan.pan / 2, 0.5 - plan.tilt / 2)
+            where = driver.aim_at(
+                camera, target, lambda: self._fresh_frame(camera), self.stop_event
             )
-            self._driver(camera).wait_stopped(camera, self.stop_event)
+
+            if where is None:
+                self._skip(camera, "aim_lost")
+                return []
+
+            plan.crop = shift_crop(plan.crop, where, plan.magnification)
+        elif plan.centers:
+            driver.move_relative(camera, plan.pan, plan.tilt, relative_zoom(plan, mode))
+            driver.wait_stopped(camera, self.stop_event)
 
         if mode == PlateZoomModeEnum.absolute:
             self._driver(camera).zoom_absolute(camera, plan.zoom)

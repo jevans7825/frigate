@@ -24,10 +24,12 @@ from frigate.plate_zoom.aim import (
     AxisRate,
     Calibration,
     fit_rate,
+    limit_moves,
     load_calibration,
     measure_shift,
     plan_moves,
     save_calibration,
+    track_point,
 )
 from frigate.plate_zoom.controller import (
     MOVE_TIMEOUT_S,
@@ -53,6 +55,13 @@ SHORTEST_MOVE_S = 0.08
 MIN_SAMPLE_SHIFT = 0.03
 MAX_SAMPLE_SHIFT = 0.3
 SAMPLE_TRIES = 6
+# a checked aim: steps at most, how close to the middle is close enough, and
+# the most a step may shift the picture so the frames still match
+AIM_STEPS = 5
+AIM_CLOSE = 0.06
+AIM_STEP_SHIFT = 0.2
+# a step that leaves the car further off than this has gone the wrong way
+AIM_WORSE = 0.03
 
 
 class ReolinkError(Exception):
@@ -234,6 +243,92 @@ class ReolinkDriver:
 
         if moves:
             self._busy_until = time.monotonic() + 1.0
+
+    def aim_at(
+        self,
+        camera: str,
+        point: tuple[float, float],
+        grab: Callable[[], np.ndarray | None],
+        stop_event: MpEvent,
+    ) -> tuple[float, float] | None:
+        """Bring a point of the picture to the middle in checked steps.
+
+        Each step is a short timed move. The point is then found again in the
+        new picture by matching features, so a camera that moves faster or
+        slower than it did while calibrating still ends up on target.
+
+        Args:
+            camera: Camera name, for logs
+            point: Where the car is now, as shares of the frame
+            grab: Returns a fresh frame from the camera, or None
+            stop_event: Cuts the aim short
+
+        Returns:
+            Where the car ended up, or None if it was lost
+        """
+        calibration = self.calibration
+
+        if calibration is None:
+            raise ReolinkError("Aiming needs a calibration first")
+
+        can_pan, can_tilt = self.aim_axes(camera)
+        frame = grab()
+
+        if frame is None:
+            return None
+
+        for step in range(AIM_STEPS):
+            off_x = point[0] - 0.5 if can_pan else 0.0
+            off_y = point[1] - 0.5 if can_tilt else 0.0
+
+            if abs(off_x) <= AIM_CLOSE and abs(off_y) <= AIM_CLOSE:
+                break
+
+            moves = limit_moves(
+                calibration, plan_moves(calibration, (-off_x, -off_y)), AIM_STEP_SHIFT
+            )
+
+            if not moves:
+                break
+
+            for op, seconds in moves:
+                self._timed_move(op, seconds, calibration.speed)
+
+            stop_event.wait(SETTLE_S)
+            after = grab() if not stop_event.is_set() else None
+
+            if after is None:
+                return None
+
+            moved = track_point(frame, after, point)
+
+            if moved is None:
+                logger.debug("Plate zoom lost the car on %s at step %s", camera, step)
+                return None
+
+            before = math.hypot(off_x, off_y)
+            point, frame = moved, after
+            now = math.hypot(
+                point[0] - 0.5 if can_pan else 0.0,
+                point[1] - 0.5 if can_tilt else 0.0,
+            )
+            logger.debug(
+                "Plate zoom aim on %s, step %s: %s, car now at (%.3f, %.3f)",
+                camera,
+                step,
+                moves,
+                point[0],
+                point[1],
+            )
+
+            if now > before + AIM_WORSE:
+                logger.debug("Plate zoom aim on %s went the wrong way", camera)
+                return None
+
+        if not (0.05 < point[0] < 0.95 and 0.05 < point[1] < 0.95):
+            return None
+
+        return point
 
     def _command(self, op: str, speed: int | None = None) -> None:
         param: dict[str, Any] = {"channel": self.channel, "op": op}
