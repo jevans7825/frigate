@@ -611,6 +611,21 @@ class TestController(unittest.TestCase):
         self.step(1)
         self.assertIn("relative", [c[0] for c in self.driver.calls])
 
+    def test_checked_aim_that_loses_the_car_goes_home_without_zooming(self):
+        aimed: list[tuple] = []
+        self.driver.aim_at = (  # type: ignore[attr-defined]
+            lambda camera, point, grab, stop_event: aimed.append(point)
+        )
+        self.frames.objects = [_car(zones=["street"], box=[100, 60, 180, 100])]
+        self.step(0)
+        self.step(6)
+
+        self.assertEqual(len(aimed), 1)
+        self.assertLess(aimed[0][0], 0.5)
+        self.assertNotIn("absolute", [c[0] for c in self.driver.calls])
+        self.assertIn(("preset", "home"), self.driver.calls)
+        self.assertEqual(PlateZoom.get().status, "failed")
+
     def test_calibration_request_needs_a_driver_that_calibrates(self):
         self.assertEqual(self.controller.request_calibration("front"), "not_needed")
         self.assertEqual(
@@ -933,6 +948,45 @@ class TestReolinkAim(unittest.TestCase):
         self.assertLess(abs(center[0] - target[0]) / camera.VIEW_W, 0.03)
         self.assertLess(abs(center[1] - target[1]) / camera.VIEW_H, 0.03)
         self.assertEqual(camera.sent[-1][1]["op"], "Stop")
+
+    def test_checked_aim_lands_even_when_the_camera_is_faster_than_learned(self):
+        camera = SimulatedReolink()
+        driver = self.make(camera)
+        self.assertTrue(
+            driver.calibrate("Driveway", "driveway", camera.frame, mp.Event())
+        )
+        # the camera now moves twice as fast as it did while calibrating
+        camera.SPEEDS = {op: (x * 2, y * 2) for op, (x, y) in camera.SPEEDS.items()}
+        driver.goto_preset("Driveway", "driveway")
+        share = (0.15, 0.1)
+        target = (
+            camera.view[0] + share[0] * camera.VIEW_W,
+            camera.view[1] + share[1] * camera.VIEW_H,
+        )
+        where = driver.aim_at("Driveway", share, camera.frame, mp.Event())
+
+        self.assertIsNotNone(where)
+        center = (
+            camera.view[0] + camera.VIEW_W / 2,
+            camera.view[1] + camera.VIEW_H / 2,
+        )
+        self.assertLess(abs(center[0] - target[0]) / camera.VIEW_W, 0.08)
+        self.assertLess(abs(center[1] - target[1]) / camera.VIEW_H, 0.08)
+        # and it knows where the car is to within a little
+        self.assertAlmostEqual(
+            where[0], 0.5 + (target[0] - center[0]) / camera.VIEW_W, places=2
+        )
+
+    def test_checked_aim_gives_up_when_the_picture_is_lost(self):
+        camera = SimulatedReolink()
+        driver = self.make(camera)
+        driver.calibrate("Driveway", "driveway", camera.frame, mp.Event())
+        frames = iter([camera.frame()])
+        blank = np.zeros((camera.VIEW_H, camera.VIEW_W), np.uint8)
+        where = driver.aim_at(
+            "Driveway", (0.1, 0.1), lambda: next(frames, blank), mp.Event()
+        )
+        self.assertIsNone(where)
 
     def test_tilt_at_its_limit_learns_the_other_way(self):
         # home is already tilted all the way up

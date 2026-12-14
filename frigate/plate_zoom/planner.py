@@ -245,6 +245,29 @@ def estimated_plate_width(
     return int(min(share, 1.0) * closeup_width * PLATE_SHARE_OF_CAR)
 
 
+def shift_crop(
+    crop: tuple[float, float, float, float],
+    where: tuple[float, float],
+    magnification: float,
+) -> tuple[float, float, float, float]:
+    """Move a centered crop to where an aim that stopped short left the car.
+
+    Args:
+        crop: The planned crop, centered on the frame
+        where: Where the car was left before zooming, as shares of the frame
+        magnification: How far the zoom enlarges the picture
+    """
+    dx = (where[0] - 0.5) * magnification
+    dy = (where[1] - 0.5) * magnification
+    left, top, right, bottom = crop
+    return (
+        round(min(max(left + dx, 0.0), 1.0), 4),
+        round(min(max(top + dy, 0.0), 1.0), 4),
+        round(min(max(right + dx, 0.0), 1.0), 4),
+        round(min(max(bottom + dy, 0.0), 1.0), 4),
+    )
+
+
 def relative_zoom(plan: ZoomPlan, mode: PlateZoomModeEnum) -> float:
     """The zoom sent with the pan and tilt move, which is 0 in absolute mode."""
     return plan.zoom if mode == PlateZoomModeEnum.relative else 0.0
