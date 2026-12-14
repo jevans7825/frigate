@@ -650,7 +650,13 @@ class PlateZoomController(threading.Thread):
             return self._skip(camera, "no_zoom")
 
         mode, can_center = chosen
-        plan = plan_zoom(box, width, height, settings, can_center)  # type: ignore[arg-type]
+        aim: bool | tuple[bool, bool] = can_center
+
+        if can_center and hasattr(driver, "aim_axes"):
+            # a self-calibrated camera may have learned only one direction
+            aim = driver.aim_axes(camera)
+
+        plan = plan_zoom(box, width, height, settings, aim)  # type: ignore[arg-type]
 
         if isinstance(plan, str):
             return self._skip(camera, plan)
