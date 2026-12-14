@@ -1862,6 +1862,10 @@
         "label": "Same spot wait",
         "description": "Minutes before a car in the same spot is zoomed in on again. Stops a parked car being zoomed in on each time it is tracked again."
       },
+      "no_plate_minutes": {
+        "label": "Wait after no plate",
+        "description": "Minutes before a spot whose close-up showed no plate is tried again. A car parked side-on shows no plate however often it is zoomed in on."
+      },
       "hold_labels": {
         "label": "Hold for",
         "description": "Don't zoom in while one of these objects is moving in view, so the normal view keeps watching them."

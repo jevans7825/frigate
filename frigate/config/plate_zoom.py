@@ -159,6 +159,13 @@ class PlateZoomCameraConfig(FrigateBaseModel):
         title="Same spot wait",
         description="Minutes before a car in the same spot is zoomed in on again. Stops a parked car being zoomed in on each time it is tracked again.",
     )
+    no_plate_minutes: int = Field(
+        default=360,
+        ge=0,
+        le=10080,
+        title="Wait after no plate",
+        description="Minutes before a spot whose close-up showed no plate is tried again. A car parked side-on shows no plate however often it is zoomed in on.",
+    )
     hold_labels: list[str] = Field(
         default_factory=lambda: ["person"],
         title="Hold for",
