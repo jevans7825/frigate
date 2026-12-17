@@ -36,7 +36,12 @@ from frigate.plate_zoom.planner import (
     shift_crop,
 )
 from frigate.smart_detection.monitor import SmartFrameSource
-from frigate.video_tools.plate_reader import request_reads, vote
+from frigate.video_tools.plate_reader import (
+    best_plate,
+    match_known,
+    request_reads,
+    vote,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -773,7 +778,11 @@ class PlateZoomController(threading.Thread):
             reads = request_reads(self._reader, camera, crops)
 
             if reads is not None:
-                return vote(reads)
+                return match_known(
+                    vote(reads),
+                    self.config.lpr.known_plates,
+                    max(self.config.lpr.match_distance, 1),
+                )
 
             self.stop_event.wait(1)
 
@@ -849,8 +858,21 @@ class PlateZoomController(threading.Thread):
         if status == "no_plate" and hold > 0:
             self.limiters[camera].hold(box, when + hold * 60)
 
-        if candidates and candidates[0].confidence >= self.settings.min_confidence:
-            self._set_plate(obj["id"], candidates[0].text, candidates[0].confidence)
+        lpr = self.config.lpr
+        plate = (
+            best_plate(
+                candidates,
+                self.settings.min_confidence,
+                lpr.min_plate_length,
+                lpr.format,
+            )
+            if candidates
+            else None
+        )
+
+        if plate is not None:
+            # the camera's date overlay is often the clearest text in view
+            self._set_plate(obj["id"], plate.text, plate.confidence)
 
     def _store(
         self,

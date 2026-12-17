@@ -9,12 +9,14 @@ most frames won't.
 
 import base64
 import logging
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
 import cv2
 import numpy as np
+from rapidfuzz.distance import Levenshtein
 
 from frigate.comms.embeddings_updater import EmbeddingsRequestEnum
 
@@ -32,6 +34,11 @@ MAX_SEND_SIDE = 960
 READ_MIN_CONFIDENCE = 0.5
 # room kept around a found plate so its edge letters aren't cut off
 PLATE_MARGIN = 0.15
+# margin added around an area where no text is found, as a share of its size
+READ_PAD = 0.15
+# characters the reader often swaps on small plates, folded together when
+# comparing a read with a known plate
+LOOKALIKES = str.maketrans("01825", "OIBZS")
 
 
 @dataclass
@@ -41,6 +48,10 @@ class Candidate:
     confidence: float
     # how many of the reads gave exactly this text
     votes: int
+    # name of the known plate this text matches, if any
+    known_name: str | None = None
+    # the known plate it matches
+    known_plate: str | None = None
 
 
 def _clean(text: str) -> str:
@@ -103,6 +114,89 @@ def vote(reads: list[tuple[str, float]], limit: int = 3) -> list[Candidate]:
         )
         for text in ranked[:limit]
     ]
+
+
+def plausible_plate(
+    text: str, min_length: int = 4, plate_format: str | None = None
+) -> bool:
+    """Whether a read looks like a plate rather than other text.
+
+    Plates mix letters and digits and are at most 9 characters, so the date
+    and time in a camera's overlay, or a word on a sign, don't pass. A
+    configured LPR format is used instead when there is one.
+    """
+    text = _clean(text)
+
+    if plate_format:
+        try:
+            return re.fullmatch(plate_format, text) is not None
+        except re.error:
+            logger.warning("Invalid regex in LPR format configuration")
+
+    return (
+        min_length <= len(text) <= 9
+        and any(c.isalpha() for c in text)
+        and any(c.isdigit() for c in text)
+    )
+
+
+def best_plate(
+    candidates: list[Candidate],
+    min_share: float,
+    min_length: int = 4,
+    plate_format: str | None = None,
+) -> Candidate | None:
+    """The first candidate worth saving as the plate, if any.
+
+    A known plate always counts. Anything else must look like a plate, so
+    the date in the camera's overlay isn't taken for one.
+    """
+    for candidate in candidates:
+        if candidate.confidence < min_share:
+            break
+
+        if candidate.known_name or plausible_plate(
+            candidate.text, min_length, plate_format
+        ):
+            return candidate
+
+    return None
+
+
+def match_known(
+    candidates: list[Candidate],
+    known_plates: dict[str, list[str]] | None,
+    max_distance: int = 1,
+) -> list[Candidate]:
+    """Name the candidates that match a known plate.
+
+    Look-alike characters (0/O, 1/I, 8/B, 2/Z, 5/S) count as the same, since
+    a blurry plate is where the reader mixes them up.
+    """
+    if not known_plates:
+        return candidates
+
+    for candidate in candidates:
+        text = candidate.text.translate(LOOKALIKES)
+        best: tuple[int, str, str] | None = None
+
+        for name, plates in known_plates.items():
+            for plate in plates:
+                clean = _clean(plate)
+
+                if not clean:
+                    continue
+
+                distance = Levenshtein.distance(text, clean.translate(LOOKALIKES))
+
+                if distance <= max_distance and (best is None or distance < best[0]):
+                    best = (distance, name, clean)
+
+        if best is not None:
+            candidate.known_name = best[1]
+            candidate.known_plate = best[2]
+
+    return candidates
 
 
 def encode_images(images: list[np.ndarray]) -> list[str]:
@@ -222,6 +316,16 @@ def handle_read_text(processor: Any, data: dict[str, Any]) -> dict[str, Any]:
 
         if read is None:
             read = _read_one(processor, camera, image, index)
+
+        if read is None:
+            # a box drawn tight around the plate leaves the text finder no
+            # edge to find, so give it a margin of the plate's own border
+            pad_y = max(1, int(image.shape[0] * READ_PAD))
+            pad_x = max(1, int(image.shape[1] * READ_PAD))
+            padded = cv2.copyMakeBorder(
+                image, pad_y, pad_y, pad_x, pad_x, cv2.BORDER_REPLICATE
+            )
+            read = _read_one(processor, camera, padded, index)
 
         if read is not None:
             reads.append(read)

@@ -4,7 +4,7 @@ import logging
 import os
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from frigate.api.auth import (
@@ -14,9 +14,15 @@ from frigate.api.auth import (
     require_role,
 )
 from frigate.api.defs.tags import Tags
+from frigate.comms.event_metadata_updater import EventMetadataPublisher
+from frigate.config import FrigateConfig
 from frigate.models import PlateZoom
 from frigate.plate_zoom import get_controller
+from frigate.plate_zoom.capture import grab_frames, stream_url
 from frigate.plate_zoom.controller import SNAPSHOT_DIR
+from frigate.plate_zoom.recording_read import read_frames_area, store_read
+from frigate.plate_zoom.tap import pick_tapped, tap_area
+from frigate.smart_detection import get_monitor
 
 logger = logging.getLogger(__name__)
 
@@ -191,4 +197,144 @@ def calibrate(camera_name: str) -> JSONResponse:
 
     return JSONResponse(
         content={"success": True, "message": "Calibration requested"},
+    )
+
+
+# frames grabbed from the live stream for a tap
+TAP_FRAMES = 4
+
+
+def _sub_label_name(obj: dict[str, Any] | None) -> str | None:
+    """A tracked object's sub label holds its name and score."""
+    sub_label = obj.get("sub_label") if obj else None
+
+    if isinstance(sub_label, (list, tuple)):
+        sub_label = sub_label[0] if sub_label else None
+
+    return str(sub_label) if sub_label else None
+
+
+@router.post(
+    "/plate-zoom/{camera_name}/tap",
+    dependencies=[Depends(require_role(["admin"])), Depends(require_camera_access)],
+    summary="Read the plate of the car at a point in the live view",
+    description=(
+        "x and y are shares of the frame. Grabs a few frames from the full "
+        "resolution stream, enhances the tapped car (or the area around the "
+        "tap if no car is there) and reads its plate. A camera with plate "
+        "zoom settings also zooms in on the car; that close-up is saved with "
+        "the car a little later."
+    ),
+)
+def tap_read(
+    request: Request,
+    camera_name: str,
+    x: float = Query(ge=0, le=1),
+    y: float = Query(ge=0, le=1),
+) -> JSONResponse:
+    config: FrigateConfig = request.app.frigate_config
+    camera = config.cameras.get(camera_name)
+
+    if camera is None:
+        return _not_found("Camera not found")
+
+    if not config.lpr.enabled:
+        return JSONResponse(
+            content={
+                "success": False,
+                "reason": "lpr_disabled",
+                "message": "License plate recognition is turned off",
+            },
+            status_code=409,
+        )
+
+    width = camera.detect.width or 1
+    height = camera.detect.height or 1
+    monitor = get_monitor()
+    objects = monitor.tracked_objects(camera_name) if monitor else []
+    obj = pick_tapped(
+        objects,
+        x,
+        y,
+        width,
+        height,
+        config.plate_zoom.recording_read.labels,
+    )
+
+    # the optical close-up runs on its own while the stream is read here
+    zooming = False
+    controller = get_controller()
+
+    if obj is not None and controller is not None:
+        zooming = controller.request(camera_name, obj["id"]) is None
+
+    frames = grab_frames(
+        config.ffmpeg.ffmpeg_path, stream_url(config, camera, None), TAP_FRAMES
+    )
+
+    if not frames:
+        return JSONResponse(
+            content={
+                "success": False,
+                "reason": "no_frames",
+                "message": "Unable to read the camera stream",
+            },
+            status_code=503,
+        )
+
+    candidates, image = read_frames_area(
+        config,
+        request.app.embeddings,
+        camera_name,
+        frames,
+        tap_area(obj, x, y, width, height),
+    )
+
+    if candidates is None:
+        return JSONResponse(
+            content={
+                "success": False,
+                "reason": "busy",
+                "message": "The text reader is busy, try again",
+            },
+            status_code=503,
+        )
+
+    publisher = EventMetadataPublisher() if obj is not None else None
+
+    try:
+        best, closeup_id = store_read(
+            config,
+            publisher,
+            camera_name,
+            obj["id"] if obj else "",
+            obj.get("label", "car") if obj else "car",
+            _sub_label_name(obj),
+            candidates,
+            image,
+        )
+    finally:
+        if publisher is not None:
+            publisher.stop()
+
+    return JSONResponse(
+        content={
+            "success": True,
+            "object_id": obj["id"] if obj else None,
+            "label": obj.get("label") if obj else None,
+            "plate": best.text if best else None,
+            "known_name": best.known_name if best else None,
+            "candidates": [
+                {
+                    "text": c.text,
+                    "confidence": c.confidence,
+                    "votes": c.votes,
+                    "known_name": c.known_name,
+                    "known_plate": c.known_plate,
+                }
+                for c in candidates
+            ],
+            "closeup_id": closeup_id,
+            "zooming": zooming,
+        }
     )

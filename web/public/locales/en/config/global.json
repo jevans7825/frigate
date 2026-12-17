@@ -1887,6 +1887,38 @@
       "label": "Plate confidence",
       "description": "Least vote share a read needs before it is set as the tracked object's plate."
     },
+    "recording_read": {
+      "label": "Read plates from recordings",
+      "description": "Read the plates of cars that came close from the full resolution recording, after they leave.",
+      "enabled": {
+        "label": "Read plates from recordings",
+        "description": "After a car leaves, read its plate from the full resolution recording. The detect stream is often too small to read a plate that is clear in the recording."
+      },
+      "cameras": {
+        "label": "Cameras",
+        "description": "Cameras to read recorded plates on. Leave empty for every camera with license plate recognition on."
+      },
+      "labels": {
+        "label": "Objects",
+        "description": "Objects whose plates are read."
+      },
+      "zones": {
+        "label": "Zones",
+        "description": "Only read objects that entered one of these zones. Leave empty for anywhere in view."
+      },
+      "min_car_width": {
+        "label": "Smallest car",
+        "description": "Share of the frame width a car must cover to be read. Cars further away rarely show a readable plate."
+      },
+      "frames": {
+        "label": "Frames",
+        "description": "Frames read around the car's best moment and voted on."
+      },
+      "max_per_hour": {
+        "label": "Reads per hour",
+        "description": "Most reads per camera in an hour."
+      }
+    },
     "keep_days": {
       "label": "Keep for",
       "description": "Days to keep close-ups."

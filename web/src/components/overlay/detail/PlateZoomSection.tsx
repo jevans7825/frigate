@@ -9,7 +9,8 @@ type PlateZoomSectionProps = {
 
 /**
  * Plate zoom (fork addition): the PTZ close-up taken of this car when it
- * stopped, with the plate read from it. Renders nothing if there is none.
+ * stopped, or the area read from the recording after it left, with the plate
+ * read from it. Renders nothing if there is none.
  */
 export default function PlateZoomSection({ eventId }: PlateZoomSectionProps) {
   const { t } = useTranslation(["views/explore"]);
@@ -60,10 +61,12 @@ export default function PlateZoomSection({ eventId }: PlateZoomSectionProps) {
           : statusText(closeup.status)}
       </div>
       <div className="text-xs text-primary/40">
-        {t("details.plateZoom.zoom", {
-          zoom: closeup.zoom.toFixed(1),
-          width: closeup.plate_width,
-        })}
+        {closeup.zoom === 0
+          ? t("details.plateZoom.fromRecording")
+          : t("details.plateZoom.zoom", {
+              zoom: closeup.zoom.toFixed(1),
+              width: closeup.plate_width,
+            })}
       </div>
     </div>
   );

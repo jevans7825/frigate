@@ -43,7 +43,7 @@ from frigate.video_tools.enhance import (
 )
 from frigate.video_tools.evidence import EvidenceRequest, build_pack
 from frigate.video_tools.highlights import build_reel, reel_request
-from frigate.video_tools.plate_reader import request_reads, vote
+from frigate.video_tools.plate_reader import match_known, request_reads, vote
 from frigate.video_tools.share import (
     ShareLinkError,
     create_link,
@@ -188,8 +188,9 @@ def enhanced_frame(
     description=(
         "Enhances the boxed area like enhanced.jpg, then reads the text in "
         "each lined up frame with the license plate recognition models and "
-        "votes on the result. Needs license plate recognition turned on. AI "
-        "upscaling is never used for reading, since it can invent letters."
+        "votes on the result. Candidates that match a known plate carry its "
+        "name. Needs license plate recognition turned on. AI upscaling is "
+        "never used for reading, since it can invent letters."
     ),
 )
 def read_text(
@@ -232,10 +233,14 @@ def read_text(
             status_code=503,
         )
 
+    candidates = match_known(
+        vote(reads), config.lpr.known_plates, max(config.lpr.match_distance, 1)
+    )
+
     return JSONResponse(
         content={
             "success": True,
-            "candidates": [asdict(c) for c in vote(reads)],
+            "candidates": [asdict(c) for c in candidates],
             "frames_read": len(images),
             "frames_with_text": len(reads),
         }

@@ -43,6 +43,7 @@
       "run": "Read plate",
       "title": "Most likely readings",
       "confidence": "{{percent}}% sure",
+      "known": "Matches {{name}} ({{plate}})",
       "noText": "No text found in this area. Try a tighter box around the plate.",
       "lprOff": "Reading plates needs license plate recognition turned on in Frigate.",
       "busy": "The plate reader is busy. Try again in a moment.",

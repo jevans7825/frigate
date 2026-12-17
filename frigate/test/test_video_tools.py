@@ -27,7 +27,13 @@ from frigate.video_tools.enhance import (
     track_subject,
 )
 from frigate.video_tools.highlights import ReelRequest, plan_windows
-from frigate.video_tools.plate_reader import encode_images, handle_read_text, vote
+from frigate.video_tools.plate_reader import (
+    Candidate,
+    encode_images,
+    handle_read_text,
+    match_known,
+    vote,
+)
 from frigate.video_tools.share import is_valid_token, new_token
 from frigate.video_tools.straighten import find_outline, straighten, tilt_angle
 from frigate.video_tools.upscaler import ai_available, ai_upscale
@@ -352,6 +358,8 @@ class TestPlateVote(unittest.TestCase):
         processor.config.cameras = {"front": object()}
         processor._process_license_plate.side_effect = [
             (["XY", "ABC123"], [[0.5, 0.5], [0.9, 0.7]], [10, 400]),
+            # nothing in the second image, nor with a margin added
+            ([], [], []),
             ([], [], []),
         ]
         image = np.full((40, 120, 3), 200, dtype=np.uint8)
@@ -400,6 +408,42 @@ class TestPlateVote(unittest.TestCase):
         data = base64.b64decode(encode_images([image])[0])
         decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         self.assertEqual(decoded.shape[:2], (480, 640))
+
+    def test_reader_pads_a_tight_box_when_nothing_is_found(self):
+        processor = unittest.mock.MagicMock()
+        processor.config.cameras = {"front": object()}
+        processor._detect_license_plate.return_value = None
+        processor._process_license_plate.side_effect = [
+            ([], [], []),
+            (["BM194M"], [[0.8, 0.8]], [400]),
+        ]
+        image = np.full((40, 120, 3), 200, dtype=np.uint8)
+        response = handle_read_text(
+            processor, {"camera": "front", "images": encode_images([image])}
+        )
+        self.assertEqual(response["reads"], [("BM194M", 0.8)])
+        padded = processor._process_license_plate.call_args_list[1].args[2]
+        self.assertGreater(padded.shape[0], 40)
+        self.assertGreater(padded.shape[1], 120)
+
+    def test_known_plate_matches_lookalike_letters(self):
+        known = {"Captiva": ["BMI94M"], "Hilux": ["CA41FN"]}
+        candidates = match_known(
+            [Candidate("8M194M", 0.9, 3), Candidate("XYZ999", 0.1, 1)], known
+        )
+        self.assertEqual(candidates[0].known_name, "Captiva")
+        self.assertEqual(candidates[0].known_plate, "BMI94M")
+        self.assertIsNone(candidates[1].known_name)
+
+    def test_known_plate_allows_the_match_distance(self):
+        known = {"Hilux": ["CA41FN"]}
+        self.assertEqual(
+            match_known([Candidate("CA4IEN", 1.0, 1)], known, 1)[0].known_name,
+            "Hilux",
+        )
+        self.assertIsNone(
+            match_known([Candidate("CA4XEX", 1.0, 1)], known, 1)[0].known_name
+        )
 
     def test_reader_rejects_unknown_cameras(self):
         processor = unittest.mock.MagicMock()
