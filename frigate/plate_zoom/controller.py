@@ -859,7 +859,7 @@ class PlateZoomController(threading.Thread):
             self.limiters[camera].hold(box, when + hold * 60)
 
         lpr = self.config.lpr
-        best = (
+        plate = (
             best_plate(
                 candidates,
                 self.settings.min_confidence,
@@ -870,9 +870,9 @@ class PlateZoomController(threading.Thread):
             else None
         )
 
-        if best is not None:
+        if plate is not None:
             # the camera's date overlay is often the clearest text in view
-            self._set_plate(obj["id"], best.text, best.confidence)
+            self._set_plate(obj["id"], plate.text, plate.confidence)
 
     def _store(
         self,

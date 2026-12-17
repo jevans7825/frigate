@@ -322,7 +322,9 @@ class RecordingPlateReader(threading.Thread):
         """Read the plate of one event from the recording."""
         data = event.data or {}
         area = read_area(data)
-        when = float(data.get("snapshot_frame_time") or 0) or float(event.start_time)
+        # stored as a timestamp, though the field is typed as a datetime
+        start: Any = event.start_time
+        when = float(data.get("snapshot_frame_time") or 0) or float(start)
 
         if area is None:
             return None, None
