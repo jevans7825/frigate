@@ -69,6 +69,7 @@ from frigate.models import (
     Export,
     Notice,
     NoticeStats,
+    PlateZoom,
     Previews,
     PropertyMap,
     Recordings,
@@ -88,6 +89,8 @@ from frigate.notices.registry import NoticeRegistry
 from frigate.object_detection.base import ObjectDetectProcess
 from frigate.object_detection.util import create_detection_input_shm
 from frigate.output.output import OutputProcess
+from frigate.plate_zoom import set_controller as set_plate_zoom
+from frigate.plate_zoom.controller import PlateFrameSource, PlateZoomController
 from frigate.property_map import set_monitor as set_map_monitor
 from frigate.property_map.monitor import PropertyMapMonitor
 from frigate.ptz.autotrack import PtzAutoTracker
@@ -349,6 +352,7 @@ class FrigateApp:
             PropertyMap,
             CrossCameraLink,
             SoundLocation,
+            PlateZoom,
         ]
         self.db.bind(models)
 
@@ -614,6 +618,21 @@ class FrigateApp:
         set_map_monitor(self.property_map_monitor)
         self.property_map_monitor.start()
 
+    def start_plate_zoom(self) -> None:
+        if not self.config.plate_zoom.enabled:
+            return
+
+        self.plate_zoom_controller = PlateZoomController(
+            self.config,
+            PlateFrameSource(self.detected_frames_processor),
+            self.onvif_controller,
+            self.ptz_metrics,
+            self.ptz_autotracker_thread,
+            self.stop_event,
+        )
+        set_plate_zoom(self.plate_zoom_controller)
+        self.plate_zoom_controller.start()
+
     def start_widgets(self) -> None:
         if not self.config.widgets.enabled:
             return
@@ -810,6 +829,7 @@ class FrigateApp:
         self.start_household_monitor()
         self.start_smart_detection()
         self.start_property_map()
+        self.start_plate_zoom()
         self.start_widgets()
         self.start_video_tools()
         self.start_watchdog()

@@ -306,3 +306,24 @@ class SoundLocation(Model):
     x = FloatField(null=True)
     y = FloatField(null=True)
     radius = FloatField(null=True)
+
+
+class PlateZoom(Model):
+    """A PTZ close-up of a stopped car, with its plate read (fork addition)."""
+
+    id = CharField(null=False, primary_key=True, max_length=40)
+    camera = CharField(index=True, max_length=20)
+    event_id = CharField(index=True, max_length=30)
+    label = CharField(max_length=32)
+    time = DateTimeField(index=True)
+    # read, no_plate, not_read (reading off or busy), or failed
+    status = CharField(max_length=20)
+    plate = CharField(null=True, max_length=32)
+    confidence = FloatField(default=0)
+    # the top reads, as [{text, confidence, votes}]
+    candidates = JSONField(default=list)
+    # optical zoom used, such as 3.5 for 3.5x
+    zoom = FloatField(default=1)
+    # estimated plate width in the close-up, in pixels
+    plate_width = IntegerField(default=0)
+    snapshot = CharField(max_length=255, default="")

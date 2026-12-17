@@ -47,6 +47,7 @@ from frigate.const import (
 )
 from frigate.models import Event, Previews, Recordings, ReviewSegment
 from frigate.notices.registry import NoticeRegistry
+from frigate.plate_zoom import note_manual_move
 from frigate.ptz.onvif import OnvifCommandEnum, OnvifController
 from frigate.types import ModelStatusTypesEnum, TrackedObjectUpdateTypesEnum
 from frigate.util.object import get_camera_regions_grid
@@ -981,6 +982,8 @@ class Dispatcher:
 
             self.onvif.handle_command(camera_name, command, param)
             logger.info(f"Setting ptz command to {command} for {camera_name}")
+            # fork: plate zoom leaves a camera alone after a manual move
+            note_manual_move(camera_name)
         except KeyError as k:
             logger.error(f"Invalid PTZ command {preset}: {k}")
 

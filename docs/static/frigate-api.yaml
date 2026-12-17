@@ -5190,6 +5190,189 @@ paths:
       security:
         - frigateUserAuth: []
       x-required-role: any
+  /plate-zoom/status:
+    get:
+      tags:
+        - Plate Zoom
+      summary: Plate zoom state of each camera
+      description: |-
+        **Access:** Admin role required.
+
+        Whether each plate zoom camera is idle, zoomed in, or on its way home.
+      operationId: status_plate_zoom_status_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plate-zoom:
+    get:
+      tags:
+        - Plate Zoom
+      summary: Recent plate zoom close-ups
+      description: |-
+        **Access:** Any authenticated user.
+
+        Close-ups, newest first, from the cameras the user may see.
+      operationId: closeups_plate_zoom_get
+      parameters:
+        - name: camera
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera
+        - name: event_id
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Event Id
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /plate-zoom/closeup/{closeup_id}:
+    get:
+      tags:
+        - Plate Zoom
+      summary: A plate zoom close-up image
+      description: |-
+        **Access:** Any authenticated user.
+
+        The whole close-up, or with car=true only the area around the car.
+      operationId: closeup_image_plate_zoom_closeup__closeup_id__get
+      parameters:
+        - name: closeup_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Closeup Id
+        - name: car
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+            title: Car
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /plate-zoom/{camera_name}/test:
+    post:
+      tags:
+        - Plate Zoom
+      summary: Zoom in on a car now
+      description: |-
+        **Access:** Admin role required.
+
+        Takes a close-up of the biggest car in view (or object_id), without waiting for it to stop and without the rate limits. Autotracking, a live view following an object, or a person moving in view still hold it.
+      operationId: test_zoom_plate_zoom__camera_name__test_post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+        - name: object_id
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Object Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plate-zoom/{camera_name}/calibrate:
+    post:
+      tags:
+        - Plate Zoom
+      summary: Learn the camera's aim again
+      description: |-
+        **Access:** Admin role required.
+
+        For cameras that can't report where they point: forgets how far timed moves shift the picture and learns it again as soon as the camera is free. The camera makes a few short moves from its home preset, then returns home.
+      operationId: calibrate_plate_zoom__camera_name__calibrate_post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /{camera_name}/recordings/{frame_time}/enhanced.jpg:
     get:
       tags:

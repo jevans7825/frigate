@@ -182,6 +182,18 @@
       "removeTag": "Remove tag {{tag}}",
       "saved": "Notes saved",
       "saveFailed": "Failed to save notes"
+    },
+    "plateZoom": {
+      "label": "Plate close-up",
+      "alt": "PTZ close-up of the car",
+      "read": "Plate {{plate}} ({{confidence}}%)",
+      "zoom": "{{zoom}}x zoom, plate about {{width}} px wide",
+      "status": {
+        "read": "Plate read",
+        "no_plate": "No plate found in the close-up",
+        "not_read": "Plate not read (turn on license plate recognition)",
+        "failed": "The close-up could not be taken"
+      }
     }
   },
   "itemMenu": {

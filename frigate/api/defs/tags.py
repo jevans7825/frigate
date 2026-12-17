@@ -18,6 +18,7 @@ class Tags(Enum):
     notices = "Notices"
     notifications = "Notifications"
     preview = "Preview"
+    plate_zoom = "Plate Zoom"
     property_map = "Property Map"
     recordings = "Recordings"
     review = "Review"
