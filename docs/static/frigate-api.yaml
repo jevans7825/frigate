@@ -5381,7 +5381,7 @@ paths:
       description: |-
         **Access:** Admin role required.
 
-        x and y are shares of the frame. Grabs a few frames from the full resolution stream, enhances the tapped car (or the area around the tap if no car is there) and reads its plate. A camera with plate zoom settings also zooms in on the car; that close-up is saved with the car a little later.
+        x and y are shares of the frame. Grabs a few frames from the full resolution stream, enhances the tapped car (or the area around the tap if no car is there) and reads its plate. A camera with plate zoom settings first zooms in on the tapped car and reads its close-up, which can take up to a minute; the stream is read only when that finds no plate or the camera can't zoom.
       operationId: tap_read_plate_zoom__camera_name__tap_post
       parameters:
         - name: camera_name

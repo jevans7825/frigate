@@ -2,6 +2,7 @@
 
 import logging
 import os
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -23,6 +24,7 @@ from frigate.plate_zoom.controller import SNAPSHOT_DIR
 from frigate.plate_zoom.recording_read import read_frames_area, store_read
 from frigate.plate_zoom.tap import pick_tapped, tap_area
 from frigate.smart_detection import get_monitor
+from frigate.video_tools.plate_reader import Candidate, best_plate
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +204,71 @@ def calibrate(camera_name: str) -> JSONResponse:
 
 # frames grabbed from the live stream for a tap
 TAP_FRAMES = 4
+# longest wait for the camera to zoom in on a tapped car, read it, and go home
+ZOOM_WAIT_S = 75.0
+ZOOM_POLL_S = 0.5
+
+
+def _wait_for_closeup(
+    controller: Any, camera: str, limit: float = ZOOM_WAIT_S
+) -> tuple[PlateZoom | None, str | None]:
+    """Wait for a requested optical close-up.
+
+    Returns the stored close-up, or None and why there is none.
+    """
+    deadline = time.monotonic() + limit
+
+    while time.monotonic() < deadline:
+        outcome = controller.outcome(camera)
+
+        if outcome is not None:
+            status, detail = outcome
+
+            if status != "done" or not detail:
+                return None, detail or "failed"
+
+            row = PlateZoom.get_or_none(PlateZoom.id == detail)
+            return row, None if row is not None else "failed"
+
+        time.sleep(ZOOM_POLL_S)
+
+    return None, "timeout"
+
+
+def _row_candidates(row: PlateZoom) -> list[Candidate]:
+    return [Candidate(**c) for c in row.candidates or []]
+
+
+def _tap_answer(
+    obj: dict[str, Any] | None,
+    best: Candidate | None,
+    candidates: list[Candidate],
+    closeup_id: str | None,
+    zoomed: bool,
+    zoom_skipped: str | None,
+) -> JSONResponse:
+    return JSONResponse(
+        content={
+            "success": True,
+            "object_id": obj["id"] if obj else None,
+            "label": obj.get("label") if obj else None,
+            "plate": best.text if best else None,
+            "known_name": best.known_name if best else None,
+            "candidates": [
+                {
+                    "text": c.text,
+                    "confidence": c.confidence,
+                    "votes": c.votes,
+                    "known_name": c.known_name,
+                    "known_plate": c.known_plate,
+                }
+                for c in candidates
+            ],
+            "closeup_id": closeup_id,
+            "zoomed": zoomed,
+            "zoom_skipped": zoom_skipped,
+        }
+    )
 
 
 def _sub_label_name(obj: dict[str, Any] | None) -> str | None:
@@ -222,8 +289,9 @@ def _sub_label_name(obj: dict[str, Any] | None) -> str | None:
         "x and y are shares of the frame. Grabs a few frames from the full "
         "resolution stream, enhances the tapped car (or the area around the "
         "tap if no car is there) and reads its plate. A camera with plate "
-        "zoom settings also zooms in on the car; that close-up is saved with "
-        "the car a little later."
+        "zoom settings first zooms in on the tapped car and reads its "
+        "close-up, which can take up to a minute; the stream is read only "
+        "when that finds no plate or the camera can't zoom."
     ),
 )
 def tap_read(
@@ -261,12 +329,37 @@ def tap_read(
         config.plate_zoom.recording_read.labels,
     )
 
-    # the optical close-up runs on its own while the stream is read here
-    zooming = False
+    lpr = config.lpr
     controller = get_controller()
+    closeup: PlateZoom | None = None
+    zoom_skipped: str | None = None
 
     if obj is not None and controller is not None:
-        zooming = controller.request(camera_name, obj["id"]) is None
+        # the camera zooms in on the car first: its close-up has far more
+        # pixels on the plate than any crop of the stream
+        zoom_skipped = controller.request(camera_name, obj["id"])
+
+        if zoom_skipped is None:
+            closeup, zoom_skipped = _wait_for_closeup(controller, camera_name)
+
+    zoomed: list[Candidate] = []
+    zoomed_best: Candidate | None = None
+
+    if closeup is not None:
+        zoomed = _row_candidates(closeup)
+        zoomed_best = (
+            best_plate(
+                zoomed,
+                config.plate_zoom.min_confidence,
+                lpr.min_plate_length,
+                lpr.format,
+            )
+            if zoomed
+            else None
+        )
+
+        if zoomed_best is not None:
+            return _tap_answer(obj, zoomed_best, zoomed, closeup.id, True, None)
 
     frames = grab_frames(
         config.ffmpeg.ffmpeg_path, stream_url(config, camera, None), TAP_FRAMES
@@ -289,6 +382,9 @@ def tap_read(
         frames,
         tap_area(obj, x, y, width, height),
     )
+
+    if candidates is None and closeup is not None:
+        return _tap_answer(obj, None, zoomed, closeup.id, True, None)
 
     if candidates is None:
         return JSONResponse(
@@ -317,24 +413,8 @@ def tap_read(
         if publisher is not None:
             publisher.stop()
 
-    return JSONResponse(
-        content={
-            "success": True,
-            "object_id": obj["id"] if obj else None,
-            "label": obj.get("label") if obj else None,
-            "plate": best.text if best else None,
-            "known_name": best.known_name if best else None,
-            "candidates": [
-                {
-                    "text": c.text,
-                    "confidence": c.confidence,
-                    "votes": c.votes,
-                    "known_name": c.known_name,
-                    "known_plate": c.known_plate,
-                }
-                for c in candidates
-            ],
-            "closeup_id": closeup_id,
-            "zooming": zooming,
-        }
-    )
+    if best is None and closeup is not None:
+        # neither read found a plate: the close-up is the better picture
+        return _tap_answer(obj, None, zoomed, closeup.id, True, None)
+
+    return _tap_answer(obj, best, candidates, closeup_id, False, zoom_skipped)

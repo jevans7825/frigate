@@ -2,6 +2,7 @@
 
 import unittest
 import unittest.mock
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -215,3 +216,19 @@ class TestRecordingReader(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWaitForCloseup(unittest.TestCase):
+    def test_skipped_request_says_why(self):
+        from frigate.api.plate_zoom import _wait_for_closeup
+
+        controller = SimpleNamespace(outcome=lambda camera: ("skipped", "busy"))
+        self.assertEqual(_wait_for_closeup(controller, "Driveway"), (None, "busy"))
+
+    def test_gives_up_after_the_limit(self):
+        from frigate.api.plate_zoom import _wait_for_closeup
+
+        controller = SimpleNamespace(outcome=lambda camera: None)
+        self.assertEqual(
+            _wait_for_closeup(controller, "Driveway", limit=0), (None, "timeout")
+        )

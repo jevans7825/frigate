@@ -606,6 +606,25 @@ class TestController(unittest.TestCase):
 
         self.assertIn(("preset", "home"), self.driver.calls)
 
+    def test_request_reports_its_closeup(self):
+        self.frames.objects = [_car(zones=["street"])]
+        self.controller.request("front", "car1")
+        self.assertIsNone(self.controller.outcome("front"))
+        self.step(0)
+
+        self.assertEqual(self.controller.outcome("front"), ("done", PlateZoom.get().id))
+
+    def test_request_reports_why_it_was_skipped(self):
+        self.frames.objects = [_car(zones=["street"])]
+        self.controller.request("front", "someone_else")
+        self.step(0)
+
+        self.assertEqual(self.controller.outcome("front"), ("skipped", "no_car"))
+
+        # a new request forgets the old answer
+        self.controller.request("front", "car1")
+        self.assertIsNone(self.controller.outcome("front"))
+
     def test_cleanup_deletes_old_closeups(self):
         self.park()
         row = PlateZoom.get()
