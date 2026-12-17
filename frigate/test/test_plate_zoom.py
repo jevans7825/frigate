@@ -1075,3 +1075,20 @@ class TestConfig(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCloseupImages(unittest.TestCase):
+    def test_big_car_keeps_its_detail_without_growing_past_the_limit(self):
+        frames = [np.full((1920, 2560, 3), 128, np.uint8) for _ in range(3)]
+        images = controller_module.closeup_images(frames, (0.0, 0.0, 0.6, 0.6))
+
+        self.assertGreaterEqual(len(images), 1)
+        self.assertLessEqual(max(images[0].shape[:2]), 2048)
+        # never shrunk below the camera's own pixels
+        self.assertGreaterEqual(images[0].shape[1], int(0.6 * 2560))
+
+    def test_small_car_is_upscaled(self):
+        frames = [np.full((1920, 2560, 3), 128, np.uint8) for _ in range(2)]
+        images = controller_module.closeup_images(frames, (0.4, 0.4, 0.5, 0.5))
+
+        self.assertEqual(images[0].shape[1], 2 * 256)

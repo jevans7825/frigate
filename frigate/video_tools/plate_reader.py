@@ -26,8 +26,10 @@ logger = logging.getLogger(__name__)
 MAX_READ_IMAGES = 10
 # OCR models are trained on plates about this tall
 READ_HEIGHT = 96
-# the text finder works on pictures up to this size, so sending more is waste
-MAX_SEND_SIDE = 960
+# the plate finder cuts the plate out of the picture it is sent, so a wide
+# picture (a whole zoomed-in car) must keep its detail; shrinking one to
+# 960 px left a readable plate too small to read
+MAX_SEND_SIDE = 2048
 # the vote weighs each read by its confidence, so weaker reads still count;
 # the live LPR threshold (0.9 by default) throws away most reads of a
 # recorded plate, which is never as crisp as the plates it was set for
