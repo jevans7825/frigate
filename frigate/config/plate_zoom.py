@@ -16,6 +16,7 @@ __all__ = [
     "PlateZoomCameraConfig",
     "PlateZoomConfig",
     "PlateZoomModeEnum",
+    "RecordingReadConfig",
     "ReolinkApiConfig",
 ]
 
@@ -187,6 +188,50 @@ class PlateZoomCameraConfig(FrigateBaseModel):
     )
 
 
+class RecordingReadConfig(FrigateBaseModel):
+    enabled: bool = Field(
+        default=False,
+        title="Read plates from recordings",
+        description="After a car leaves, read its plate from the full resolution recording. The detect stream is often too small to read a plate that is clear in the recording.",
+    )
+    cameras: list[str] = Field(
+        default_factory=list,
+        title="Cameras",
+        description="Cameras to read recorded plates on. Leave empty for every camera with license plate recognition on.",
+    )
+    labels: list[str] = Field(
+        default_factory=lambda: ["car", "motorcycle"],
+        title="Objects",
+        description="Objects whose plates are read.",
+    )
+    zones: list[str] = Field(
+        default_factory=list,
+        title="Zones",
+        description="Only read objects that entered one of these zones. Leave empty for anywhere in view.",
+    )
+    min_car_width: float = Field(
+        default=0.08,
+        ge=0.0,
+        le=1.0,
+        title="Smallest car",
+        description="Share of the frame width a car must cover to be read. Cars further away rarely show a readable plate.",
+    )
+    frames: int = Field(
+        default=5,
+        ge=1,
+        le=9,
+        title="Frames",
+        description="Frames read around the car's best moment and voted on.",
+    )
+    max_per_hour: int = Field(
+        default=30,
+        ge=1,
+        le=600,
+        title="Reads per hour",
+        description="Most reads per camera in an hour.",
+    )
+
+
 class PlateZoomConfig(FrigateBaseModel):
     enabled: bool = Field(
         default=False,
@@ -209,6 +254,11 @@ class PlateZoomConfig(FrigateBaseModel):
         le=1.0,
         title="Plate confidence",
         description="Least vote share a read needs before it is set as the tracked object's plate.",
+    )
+    recording_read: RecordingReadConfig = Field(
+        default_factory=RecordingReadConfig,
+        title="Read plates from recordings",
+        description="Read the plates of cars that came close from the full resolution recording, after they leave.",
     )
     keep_days: int = Field(
         default=30,

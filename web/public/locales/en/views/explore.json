@@ -188,6 +188,7 @@
       "alt": "PTZ close-up of the car",
       "read": "Plate {{plate}} ({{confidence}}%)",
       "zoom": "{{zoom}}x zoom, plate about {{width}} px wide",
+      "fromRecording": "Read from the full resolution recording",
       "status": {
         "read": "Plate read",
         "no_plate": "No plate found in the close-up",

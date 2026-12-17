@@ -43,12 +43,13 @@ import {
 import { RecordingStartingPoint } from "@/types/record";
 import InstantRewindButton from "@/components/video-tools/InstantRewindButton";
 import VirtualPtzFollower from "@/components/smart-detection/VirtualPtzFollower";
+import PlateTapOverlay from "@/components/plate-zoom/PlateTapOverlay";
 import {
   clearFollow,
   pendingFollow,
   requestFollow,
 } from "@/components/property-map/followHandoff";
-import { TbFocusCentered } from "react-icons/tb";
+import { TbFocusCentered, TbLicense } from "react-icons/tb";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   isDesktop,
@@ -182,6 +183,10 @@ export default function LiveCameraView({
   // following someone handed off from another camera
   const [handedOffId] = useState(() => pendingFollow(camera.name));
   const [follow, setFollow] = useState(handedOffId !== undefined);
+  // fork addition: tap a car to read its plate
+  const [plateTap, setPlateTap] = useState(false);
+  const canReadPlates =
+    useIsAdmin() && !!config?.lpr?.enabled && !!camera.lpr?.enabled;
   const location = useLocation();
   const crossCamera = config?.property_map?.cross_camera?.enabled ?? false;
 
@@ -699,13 +704,15 @@ export default function LiveCameraView({
     <TransformWrapper
       minScale={1.0}
       wheel={{ smoothStep: 0.005 }}
-      disabled={debug || clickOverlay}
-      panning={{ disabled: clickOverlay }}
+      disabled={debug || clickOverlay || plateTap}
+      panning={{ disabled: clickOverlay || plateTap }}
     >
       <Toaster position="top-center" closeButton={true} />
       <VirtualPtzFollower
         camera={camera.name}
-        enabled={follow && !debug && !clickOverlay && cameraEnabled}
+        enabled={
+          follow && !debug && !clickOverlay && !plateTap && cameraEnabled
+        }
         frameRef={clickOverlayRef}
         initialTargetId={handedOffId}
         crossCamera={crossCamera}
@@ -815,6 +822,20 @@ export default function LiveCameraView({
                 isActive={follow}
                 title={t("follow.title", { ns: "views/insights" })}
                 onClick={() => setFollow(!follow)}
+                disabled={!cameraEnabled || debug || clickOverlay}
+              />
+            )}
+            {canReadPlates && (
+              <CameraFeatureToggle
+                className="p-2 md:p-0"
+                variant={fullscreen ? "overlay" : "primary"}
+                Icon={TbLicense}
+                isActive={plateTap}
+                title={t("plateTap.title")}
+                onClick={() => {
+                  setFollow(false);
+                  setPlateTap(!plateTap);
+                }}
                 disabled={!cameraEnabled || debug || clickOverlay}
               />
             )}
@@ -939,6 +960,14 @@ export default function LiveCameraView({
                   } as React.CSSProperties
                 }
               >
+                {plateTap && overlaySize.width > 0 && (
+                  <PlateTapOverlay
+                    camera={camera.name}
+                    width={overlaySize.width}
+                    height={overlaySize.height}
+                    onClose={() => setPlateTap(false)}
+                  />
+                )}
                 {clickOverlay && overlaySize.width > 0 && (
                   <div
                     className="absolute z-40 cursor-crosshair"

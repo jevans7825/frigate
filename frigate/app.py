@@ -91,6 +91,7 @@ from frigate.object_detection.util import create_detection_input_shm
 from frigate.output.output import OutputProcess
 from frigate.plate_zoom import set_controller as set_plate_zoom
 from frigate.plate_zoom.controller import PlateFrameSource, PlateZoomController
+from frigate.plate_zoom.recording_read import RecordingPlateReader
 from frigate.property_map import set_monitor as set_map_monitor
 from frigate.property_map.monitor import PropertyMapMonitor
 from frigate.ptz.autotrack import PtzAutoTracker
@@ -619,6 +620,12 @@ class FrigateApp:
         self.property_map_monitor.start()
 
     def start_plate_zoom(self) -> None:
+        if self.config.plate_zoom.recording_read.enabled:
+            self.recording_plate_reader = RecordingPlateReader(
+                self.config, self.stop_event
+            )
+            self.recording_plate_reader.start()
+
         if not self.config.plate_zoom.enabled:
             return
 

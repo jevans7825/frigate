@@ -9,6 +9,7 @@ most frames won't.
 
 import base64
 import logging
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
@@ -113,6 +114,53 @@ def vote(reads: list[tuple[str, float]], limit: int = 3) -> list[Candidate]:
         )
         for text in ranked[:limit]
     ]
+
+
+def plausible_plate(
+    text: str, min_length: int = 4, plate_format: str | None = None
+) -> bool:
+    """Whether a read looks like a plate rather than other text.
+
+    Plates mix letters and digits and are at most 9 characters, so the date
+    and time in a camera's overlay, or a word on a sign, don't pass. A
+    configured LPR format is used instead when there is one.
+    """
+    text = _clean(text)
+
+    if plate_format:
+        try:
+            return re.fullmatch(plate_format, text) is not None
+        except re.error:
+            logger.warning("Invalid regex in LPR format configuration")
+
+    return (
+        min_length <= len(text) <= 9
+        and any(c.isalpha() for c in text)
+        and any(c.isdigit() for c in text)
+    )
+
+
+def best_plate(
+    candidates: list[Candidate],
+    min_share: float,
+    min_length: int = 4,
+    plate_format: str | None = None,
+) -> Candidate | None:
+    """The first candidate worth saving as the plate, if any.
+
+    A known plate always counts. Anything else must look like a plate, so
+    the date in the camera's overlay isn't taken for one.
+    """
+    for candidate in candidates:
+        if candidate.confidence < min_share:
+            break
+
+        if candidate.known_name or plausible_plate(
+            candidate.text, min_length, plate_format
+        ):
+            return candidate
+
+    return None
 
 
 def match_known(

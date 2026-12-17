@@ -5373,6 +5373,56 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /plate-zoom/{camera_name}/tap:
+    post:
+      tags:
+        - Plate Zoom
+      summary: Read the plate of the car at a point in the live view
+      description: |-
+        **Access:** Admin role required.
+
+        x and y are shares of the frame. Grabs a few frames from the full resolution stream, enhances the tapped car (or the area around the tap if no car is there) and reads its plate. A camera with plate zoom settings also zooms in on the car; that close-up is saved with the car a little later.
+      operationId: tap_read_plate_zoom__camera_name__tap_post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+        - name: x
+          in: query
+          required: true
+          schema:
+            type: number
+            maximum: 1
+            minimum: 0
+            title: X
+        - name: y
+          in: query
+          required: true
+          schema:
+            type: number
+            maximum: 1
+            minimum: 0
+            title: Y
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /{camera_name}/recordings/{frame_time}/enhanced.jpg:
     get:
       tags:
