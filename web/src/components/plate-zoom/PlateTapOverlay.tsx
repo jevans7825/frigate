@@ -27,8 +27,8 @@ type TapResponse = {
 
 type TapState =
   | { state: "idle" }
-  | { state: "reading"; x: number; y: number }
-  | { state: "done"; x: number; y: number; result: TapResponse }
+  | { state: "reading"; px: number; py: number }
+  | { state: "done"; px: number; py: number; result: TapResponse }
   | { state: "error"; reason?: string };
 
 type PlateTapOverlayProps = {
@@ -37,6 +37,25 @@ type PlateTapOverlayProps = {
   height: number;
   onClose: () => void;
 };
+
+/** The biggest video, canvas or image in the player: the live picture. */
+function pictureRect(container: HTMLElement | null): DOMRect | null {
+  let best: DOMRect | null = null;
+
+  container?.querySelectorAll("video, canvas, img").forEach((element) => {
+    const rect = element.getBoundingClientRect();
+
+    if (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      (!best || rect.width * rect.height > best.width * best.height)
+    ) {
+      best = rect;
+    }
+  });
+
+  return best;
+}
 
 /**
  * Tap to read (fork addition): tap a car in the live view to read its plate
@@ -58,16 +77,20 @@ export default function PlateTapOverlay({
         return;
       }
 
-      const rect = event.currentTarget.getBoundingClientRect();
-      const x = Math.min(
-        Math.max((event.clientX - rect.left) / rect.width, 0),
-        1,
-      );
-      const y = Math.min(
-        Math.max((event.clientY - rect.top) / rect.height, 0),
-        1,
-      );
-      setTap({ state: "reading", x, y });
+      // the player box can be taller or wider than the picture in it, so
+      // the tap is measured against the picture itself
+      const overlay = event.currentTarget.getBoundingClientRect();
+      const rect = pictureRect(event.currentTarget.parentElement) ?? overlay;
+      const x = (event.clientX - rect.left) / rect.width;
+      const y = (event.clientY - rect.top) / rect.height;
+
+      if (x < 0 || x > 1 || y < 0 || y > 1) {
+        return;
+      }
+
+      const px = event.clientX - overlay.left;
+      const py = event.clientY - overlay.top;
+      setTap({ state: "reading", px, py });
 
       try {
         const response = await axios.post<TapResponse>(
@@ -75,7 +98,7 @@ export default function PlateTapOverlay({
           null,
           { params: { x: x.toFixed(4), y: y.toFixed(4) } },
         );
-        setTap({ state: "done", x, y, result: response.data });
+        setTap({ state: "done", px, py, result: response.data });
       } catch (error) {
         const reason = axios.isAxiosError(error)
           ? error.response?.data?.reason
@@ -101,7 +124,7 @@ export default function PlateTapOverlay({
               "pointer-events-none absolute size-8 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white",
               tap.state === "reading" && "animate-pulse",
             )}
-            style={{ left: marker.x * width, top: marker.y * height }}
+            style={{ left: marker.px, top: marker.py }}
           />
         )}
       </div>
