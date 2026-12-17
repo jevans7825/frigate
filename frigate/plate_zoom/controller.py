@@ -36,12 +36,14 @@ from frigate.plate_zoom.planner import (
     shift_crop,
 )
 from frigate.smart_detection.monitor import SmartFrameSource
+from frigate.video_tools.enhance import EnhanceOptions, enhance_frames
 from frigate.video_tools.plate_reader import (
     best_plate,
     match_known,
     request_reads,
     vote,
 )
+from frigate.video_tools.straighten import straighten
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +65,8 @@ RETURN_TRIES = 3
 CLEANUP_S = 3600
 # times the plate reader is asked again when it is busy with another read
 READ_TRIES = 3
+# longest side of a close-up picture sent to the reader (see MAX_SEND_SIDE)
+CLOSEUP_READ_SIDE = 2048
 # the longest to wait for a detect frame newer than the request
 FRESH_FRAME_S = 5
 # seconds before trying again to set up ONVIF on a camera where it failed,
@@ -261,6 +265,35 @@ class CameraState:
     # a camera that didn't make it home is sent again before anything else
     needs_return: bool = False
     zooms: list[float] = field(default_factory=list)
+
+
+def closeup_images(
+    frames: list[np.ndarray], crop: tuple[float, float, float, float]
+) -> list[np.ndarray]:
+    """The pictures to read from a close-up: the car area of each frame
+    stacked into one cleaner picture, plus straightened copies.
+
+    Raw crops lose to camera noise and a slanted plate, which the recording
+    reads already handle, so the close-up gets the same treatment.
+    """
+    left, top, right, bottom = crop
+    longest = max(
+        (right - left) * frames[0].shape[1], (bottom - top) * frames[0].shape[0]
+    )
+    result = enhance_frames(
+        frames,
+        EnhanceOptions(
+            x=left,
+            y=top,
+            w=max(right - left, 0.01),
+            h=max(bottom - top, 0.01),
+            # small cars get upscaled, big ones stay under what the reader takes
+            scale=max(1.0, min(2.0, CLOSEUP_READ_SIDE / max(longest, 1.0))),
+            stack=len(frames),
+            straighten=False,
+        ),
+    )
+    return [result.image] + [straighten(layer) for layer in result.layers]
 
 
 class PlateZoomController(threading.Thread):
@@ -839,7 +872,7 @@ class PlateZoomController(threading.Thread):
 
         best = sharpest(frames, plan.crop)
         crops = [crop_share(frame, plan.crop) for frame in frames]
-        candidates = self._read(camera, crops)
+        candidates = self._read(camera, closeup_images(frames, plan.crop))
         folder = os.path.join(SNAPSHOT_DIR, camera)
         os.makedirs(folder, exist_ok=True)
         snapshot = os.path.join(folder, f"{row_id}.jpg")
