@@ -36,6 +36,9 @@ MAX_SEND_SIDE = 2048
 READ_MIN_CONFIDENCE = 0.5
 # room kept around a found plate so its edge letters aren't cut off
 PLATE_MARGIN = 0.15
+# the plate finder shrinks what it is given to 256 px, so in a big picture
+# (a zoomed-in car and its street) the plate is looked for in tiles this size
+TILE_SIDE = 640
 # margin added around an area where no text is found, as a share of its size
 READ_PAD = 0.15
 # characters the reader often swaps on small plates, folded together when
@@ -290,6 +293,48 @@ def _read_one(
     return texts[best], float(np.mean(scores)) if scores else 0.0
 
 
+def tiles(image: np.ndarray, side: int = TILE_SIDE) -> list[np.ndarray]:
+    """Overlapping tiles covering a picture, so a plate is whole in one."""
+    height, width = image.shape[:2]
+    step = max(1, side * 2 // 3)
+
+    def starts(length: int) -> list[int]:
+        if length <= side:
+            return [0]
+
+        points = list(range(0, length - side, step))
+        return points + [length - side]
+
+    return [
+        image[top : top + side, left : left + side]
+        for top in starts(height)
+        for left in starts(width)
+    ]
+
+
+def _read_tiles(
+    processor: Any, camera: str, image: np.ndarray, index: int
+) -> tuple[str, float] | None:
+    """Look for the plate tile by tile and read what is found."""
+    reads: list[tuple[str, float]] = []
+
+    for tile in tiles(image):
+        plate = find_plate(processor, camera, tile)
+
+        if plate is None:
+            continue
+
+        read = _read_one(processor, camera, plate, index)
+
+        if read is not None:
+            reads.append(read)
+
+    # lettering on signs and badges is found too, so a plate shape wins
+    plates = [read for read in reads if plausible_plate(read[0])]
+    pool = plates or reads
+    return max(pool, key=lambda read: read[1]) if pool else None
+
+
 def handle_read_text(processor: Any, data: dict[str, Any]) -> dict[str, Any]:
     """Read text from each image, in the embeddings process.
 
@@ -315,6 +360,11 @@ def handle_read_text(processor: Any, data: dict[str, Any]) -> dict[str, Any]:
         # taken for text; fall back to the whole area if no plate is found
         plate = find_plate(processor, camera, image)
         read = _read_one(processor, camera, plate, index) if plate is not None else None
+
+        if (read is None or not plausible_plate(read[0])) and max(
+            image.shape[:2]
+        ) > TILE_SIDE * 1.25:
+            read = _read_tiles(processor, camera, image, index) or read
 
         if read is None:
             read = _read_one(processor, camera, image, index)

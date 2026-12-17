@@ -232,3 +232,21 @@ class TestWaitForCloseup(unittest.TestCase):
         self.assertEqual(
             _wait_for_closeup(controller, "Driveway", limit=0), (None, "timeout")
         )
+
+
+class TestTiles(unittest.TestCase):
+    def test_tiles_cover_the_picture_with_overlap(self):
+        from frigate.video_tools.plate_reader import tiles
+
+        image = np.zeros((991, 2048, 3), np.uint8)
+        found = tiles(image, 640)
+
+        self.assertTrue(all(t.shape[:2] == (640, 640) for t in found))
+        # 5 across (0, 426, 852, 1278 and the right edge) and 2 down
+        self.assertEqual(len(found), 10)
+
+    def test_small_picture_is_one_tile(self):
+        from frigate.video_tools.plate_reader import tiles
+
+        image = np.zeros((300, 500, 3), np.uint8)
+        self.assertEqual(len(tiles(image, 640)), 1)
