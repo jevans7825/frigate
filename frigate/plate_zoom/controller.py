@@ -290,11 +290,16 @@ class PlateZoomController(threading.Thread):
         self.limiters: dict[str, RateLimiter] = {}
         self.states: dict[str, CameraState] = {}
         self.requests: dict[str, str | None] = {}
+        # how the last request of each camera went: ("done", close-up id)
+        # or ("skipped", why), for a caller waiting on it
+        self.outcomes: dict[str, tuple[str, str | None]] = {}
         # cameras asked to learn their aim again
         self.calibrate_requests: set[str] = set()
         self._reader: _ReadClient | None = None
         self._metadata: EventMetadataPublisher | None = None
         self._last_cleanup = 0.0
+        # id of each camera's latest close-up
+        self.last_closeup: dict[str, str] = {}
 
         for camera, camera_settings in self.settings.cameras.items():
             camera_config = config.cameras.get(camera)
@@ -397,8 +402,18 @@ class PlateZoomController(threading.Thread):
 
         with self._lock:
             self.requests[camera] = object_id
+            self.outcomes.pop(camera, None)
 
         return None
+
+    def outcome(self, camera: str) -> tuple[str, str | None] | None:
+        """How the last request went, or None while it is still running."""
+        with self._lock:
+            return self.outcomes.get(camera)
+
+    def _answer(self, camera: str, status: str, detail: str | None) -> None:
+        with self._lock:
+            self.outcomes[camera] = (status, detail)
 
     def request_calibration(self, camera: str) -> str | None:
         """Forget a camera's aim and learn it again as soon as it is free.
@@ -717,7 +732,8 @@ class PlateZoomController(threading.Thread):
             with self._lock:
                 state.state = "idle"
 
-        self._finish(camera, obj, box, plan, frames, now)  # type: ignore[arg-type]
+        row_id = self._finish(camera, obj, box, plan, frames, now)  # type: ignore[arg-type]
+        self.last_closeup[camera] = row_id
         return None
 
     def _take_closeup(
@@ -805,7 +821,8 @@ class PlateZoomController(threading.Thread):
         plan: ZoomPlan,
         frames: list[np.ndarray],
         when: float,
-    ) -> None:
+    ) -> str:
+        """Read and store a close-up. Returns its id."""
         row_id = f"{when:.3f}-{uuid.uuid4().hex[:8]}"
         width = self.config.cameras[camera].detect.width or 1
 
@@ -818,7 +835,7 @@ class PlateZoomController(threading.Thread):
                 # a car the aim keeps losing isn't worth moving for again soon
                 self.limiters[camera].hold(box, when + hold * 60)
 
-            return
+            return row_id
 
         best = sharpest(frames, plan.crop)
         crops = [crop_share(frame, plan.crop) for frame in frames]
@@ -873,6 +890,8 @@ class PlateZoomController(threading.Thread):
         if plate is not None:
             # the camera's date overlay is often the clearest text in view
             self._set_plate(obj["id"], plate.text, plate.confidence)
+
+        return row_id
 
     def _store(
         self,
@@ -979,7 +998,7 @@ class PlateZoomController(threading.Thread):
             pool = [o for o in candidates if wanted_id in (None, o["id"])]
 
             if not pool:
-                self._skip(camera, "no_car")
+                self._answer(camera, "skipped", self._skip(camera, "no_car"))
                 return
 
             stopped = pool
@@ -990,6 +1009,10 @@ class PlateZoomController(threading.Thread):
 
         if reason is not None:
             self._skip(camera, reason)
+
+            if requested:
+                self._answer(camera, "skipped", reason)
+
             return
 
         # biggest first: it is the closest, so its plate is the likeliest read
@@ -1007,7 +1030,17 @@ class PlateZoomController(threading.Thread):
                     self._skip(camera, blocked)
                     continue
 
-            if self.zoom_on(camera, obj) is None:
+            reason = self.zoom_on(camera, obj)
+
+            if requested:
+                if reason is None:
+                    self._answer(camera, "done", self.last_closeup.get(camera))
+                else:
+                    self._answer(camera, "skipped", reason)
+
+                return
+
+            if reason is None:
                 # one close-up per look, so the camera is home in between
                 return
 

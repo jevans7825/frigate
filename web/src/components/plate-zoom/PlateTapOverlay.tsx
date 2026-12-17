@@ -22,7 +22,8 @@ type TapResponse = {
   known_name: string | null;
   candidates: TapCandidate[];
   closeup_id: string | null;
-  zooming: boolean;
+  zoomed: boolean;
+  zoom_skipped: string | null;
 };
 
 type TapState =
@@ -169,11 +170,18 @@ export default function PlateTapOverlay({
             alt={t("plateTap.alt")}
           />
         )}
-        {tap.state === "done" && tap.result.zooming && (
+        {tap.state === "done" && tap.result.zoomed && (
           <div className="text-xs text-muted-foreground">
-            {t("plateTap.zooming")}
+            {t("plateTap.zoomed")}
           </div>
         )}
+        {tap.state === "done" &&
+          !tap.result.zoomed &&
+          tap.result.zoom_skipped && (
+            <div className="text-xs text-muted-foreground">
+              {t("plateTap.zoomSkipped")}
+            </div>
+          )}
         {tap.state === "done" && !tap.result.object_id && (
           <div className="text-xs text-muted-foreground">
             {t("plateTap.noCar")}
