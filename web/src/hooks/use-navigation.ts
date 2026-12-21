@@ -7,6 +7,7 @@ import { FaCompactDisc, FaVideo } from "react-icons/fa";
 import { IoSearch } from "react-icons/io5";
 import {
   LuAudioLines,
+  LuCarFront,
   LuClapperboard,
   LuConstruction,
   LuLayoutGrid,
@@ -32,6 +33,7 @@ export const ID_AUDIO = 102;
 export const ID_HIGHLIGHTS = 103;
 export const ID_INSIGHTS = 104;
 export const ID_PROPERTY_MAP = 105;
+export const ID_PLATES = 106;
 
 export default function useNavigation(
   variant: "primary" | "secondary" = "primary",
@@ -57,6 +59,7 @@ export default function useNavigation(
     [config?.cameras],
   );
 
+  const hasPlates = !!config?.lpr?.enabled || !!config?.plate_zoom?.enabled;
   const hasAudioCameras = useMemo(
     () =>
       Object.values(config?.cameras ?? {}).some(
@@ -135,6 +138,14 @@ export default function useNavigation(
           url: "/map",
         },
         {
+          id: ID_PLATES,
+          variant,
+          icon: LuCarFront,
+          title: "views/plates:nav",
+          url: "/plates",
+          enabled: hasPlates,
+        },
+        {
           id: ID_PLAYGROUND,
           variant,
           icon: LuConstruction,
@@ -173,6 +184,7 @@ export default function useNavigation(
       variant,
       isAdmin,
       hasRecordingCameras,
+      hasPlates,
       hasAudioCameras,
     ],
   );

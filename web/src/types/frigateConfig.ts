@@ -460,6 +460,7 @@ export interface FrigateConfig {
   video_tools?: VideoToolsConfig;
   smart_detection?: SmartDetectionConfig;
   property_map?: PropertyMapConfig;
+  plate_zoom?: { enabled: boolean };
 
   audio: {
     enabled: boolean;

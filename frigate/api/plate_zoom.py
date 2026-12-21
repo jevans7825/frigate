@@ -17,10 +17,11 @@ from frigate.api.auth import (
 from frigate.api.defs.tags import Tags
 from frigate.comms.event_metadata_updater import EventMetadataPublisher
 from frigate.config import FrigateConfig
-from frigate.models import PlateZoom
+from frigate.models import Event, PlateZoom
 from frigate.plate_zoom import get_controller
 from frigate.plate_zoom.capture import grab_frames, stream_url
 from frigate.plate_zoom.controller import SNAPSHOT_DIR
+from frigate.plate_zoom.plates import matches, normalize_plate, summarize
 from frigate.plate_zoom.recording_read import read_frames_area, store_read
 from frigate.plate_zoom.tap import pick_tapped, tap_area
 from frigate.smart_detection import get_monitor
@@ -31,6 +32,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=[Tags.plate_zoom])
 
 MAX_LIMIT = 500
+# tracked objects with a plate looked through for the Plates page
+MAX_PLATE_SCAN = 5000
 
 
 def _not_found(message: str) -> JSONResponse:
@@ -94,6 +97,93 @@ def closeups(
 
     rows = query.order_by(PlateZoom.time.desc()).limit(max(1, min(limit, MAX_LIMIT)))
     return JSONResponse(content=[_row(row) for row in rows])
+
+
+@router.get(
+    "/plate-zoom/plates",
+    dependencies=[Depends(allow_any_authenticated())],
+    summary="Plates seen",
+    description=(
+        "Every tracked object with a read plate, newest first, with a summary "
+        "per plate (times seen, first and last seen, cameras, known name). "
+        "Covers reads from license plate recognition and from plate zoom."
+    ),
+)
+def plates(
+    query: str | None = None,
+    camera: str | None = None,
+    days: int = Query(30, ge=1, le=365),
+    limit: int = Query(200, ge=1, le=MAX_LIMIT),
+    allowed_cameras: list[str] = Depends(get_allowed_cameras_for_filter),
+) -> JSONResponse:
+    """Plate sightings and a summary per plate, from the cameras the user may see."""
+    plate_field = Event.data["recognized_license_plate"]
+    events = Event.select(
+        Event.id,
+        Event.camera,
+        Event.label,
+        Event.sub_label,
+        Event.start_time,
+        Event.has_snapshot,
+        Event.has_clip,
+        Event.data,
+    ).where(
+        Event.camera << allowed_cameras,
+        Event.start_time >= time.time() - days * 86400,
+        plate_field.is_null(False),
+    )
+
+    if camera:
+        events = events.where(Event.camera == camera)
+
+    sightings = []
+
+    for event in events.order_by(Event.start_time.desc()).limit(MAX_PLATE_SCAN):
+        data = event.data or {}
+        plate = normalize_plate(data.get("recognized_license_plate") or "")
+
+        if not plate:
+            continue
+
+        sighting = {
+            "id": event.id,
+            "camera": event.camera,
+            "label": event.label,
+            "plate": plate,
+            "score": data.get("recognized_license_plate_score"),
+            # a known plate gets its name as the sub label
+            "name": event.sub_label,
+            "start_time": float(event.start_time),
+            "has_snapshot": bool(event.has_snapshot),
+            "has_clip": bool(event.has_clip),
+            "closeup": None,
+        }
+
+        if not query or matches(sighting, query):
+            sightings.append(sighting)
+
+    shown = sightings[:limit]
+    closeups = (
+        PlateZoom.select(PlateZoom.id, PlateZoom.event_id)
+        .where(
+            PlateZoom.event_id << [s["id"] for s in shown],
+            PlateZoom.snapshot != "",
+        )
+        .order_by(PlateZoom.time)
+    )
+    # the newest close-up of each tracked object wins
+    closeup_ids = {row.event_id: row.id for row in closeups} if shown else {}
+
+    for sighting in shown:
+        sighting["closeup"] = closeup_ids.get(sighting["id"])
+
+    return JSONResponse(
+        content={
+            "plates": summarize(sightings),
+            "sightings": shown,
+            "total": len(sightings),
+        }
+    )
 
 
 @router.get(
