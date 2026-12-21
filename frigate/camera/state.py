@@ -633,21 +633,32 @@ class CameraState:
             ".webp", img_frame, [int(cv2.IMWRITE_WEBP_QUALITY), 80]
         )
 
+        # called on the object processing thread, so a full or unreachable disk
+        # must not raise or tracking stops for every camera
         if ret:
-            with open(
-                os.path.join(
-                    CLIPS_DIR,
-                    f"{self.name}-{event_id}-clean.webp",
-                ),
-                "wb",
-            ) as p:
-                p.write(webp.tobytes())
+            try:
+                with open(
+                    os.path.join(
+                        CLIPS_DIR,
+                        f"{self.name}-{event_id}-clean.webp",
+                    ),
+                    "wb",
+                ) as p:
+                    p.write(webp.tobytes())
+            except OSError as e:
+                logger.error("Unable to save snapshot for %s: %s", event_id, e)
 
         # create thumbnail with max height of 175 and save
         width = int(175 * img_frame.shape[1] / img_frame.shape[0])
         thumb = cv2.resize(img_frame, dsize=(width, 175), interpolation=cv2.INTER_AREA)
         thumb_path = os.path.join(THUMB_DIR, self.name)
-        os.makedirs(thumb_path, exist_ok=True)
+
+        try:
+            os.makedirs(thumb_path, exist_ok=True)
+        except OSError as e:
+            logger.error("Unable to save thumbnail for %s: %s", event_id, e)
+            return
+
         write_image(os.path.join(thumb_path, f"{event_id}.webp"), thumb)
 
     def shutdown(self) -> None:

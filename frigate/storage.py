@@ -31,6 +31,8 @@ bandwidth_equation = Recordings.segment_size / (
 
 MAX_CALCULATED_BANDWIDTH = 10000  # 10Gb/hr
 BANDWIDTH_SAMPLE_TARGET = 50
+# give up on a cleanup pass when the storage keeps refusing deletes
+MAX_FAILED_DELETES = 100
 
 
 class StorageMaintainer(threading.Thread):
@@ -261,6 +263,7 @@ class StorageMaintainer(threading.Thread):
         )
 
         deleted_recordings = []
+        failed_deletes = 0
         for recording in recordings:
             # check if 1 hour of storage has been reclaimed
             if deleted_segments_size > hourly_bandwidth:
@@ -273,6 +276,15 @@ class StorageMaintainer(threading.Thread):
             except FileNotFoundError:
                 # this file was not found so we must assume no space was cleaned up
                 pass
+            except OSError as e:
+                # must not raise, or this thread ends and nothing is cleaned up again
+                failed_deletes += 1
+
+                if failed_deletes == 1:
+                    logger.error("Unable to delete %s: %s", recording.path, e)
+
+                if failed_deletes >= MAX_FAILED_DELETES:
+                    break
 
         if deleted_segments_size < hourly_bandwidth:
             logger.error(

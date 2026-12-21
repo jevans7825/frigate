@@ -449,8 +449,12 @@ def clear_and_unlink(file: Path, missing_ok: bool = True) -> None:
         raise FileNotFoundError()
 
     # empty contents of file before unlinking https://github.com/blakeblackshear/frigate/issues/4769
-    with open(file, "w"):
-        pass
+    # a share over its quota can refuse this even though deleting still works
+    try:
+        with open(file, "w"):
+            pass
+    except OSError as e:
+        logger.debug("Unable to empty %s before deleting it: %s", file, e)
 
     file.unlink(missing_ok=missing_ok)
 

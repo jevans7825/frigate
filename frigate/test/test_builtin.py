@@ -1,10 +1,13 @@
 """Tests for frigate.util.builtin helpers."""
 
+import errno
+import tempfile
 import unittest
 from multiprocessing import Value
+from pathlib import Path
 from unittest.mock import patch
 
-from frigate.util.builtin import EventsPerSecond, InferenceSpeed
+from frigate.util.builtin import EventsPerSecond, InferenceSpeed, clear_and_unlink
 
 
 class TestEventsPerSecond(unittest.TestCase):
@@ -61,6 +64,26 @@ class TestEventsPerSecond(unittest.TestCase):
             # read between events, so none sits exactly on the window edge
             clock[0] += 0.01
             self.assertAlmostEqual(eps.eps(), 20.0)
+
+
+class TestClearAndUnlink(unittest.TestCase):
+    def test_deletes_when_emptying_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / "segment.mp4"
+            file.write_bytes(b"video")
+
+            with patch(
+                "builtins.open",
+                side_effect=OSError(errno.EDQUOT, "Disk quota exceeded"),
+            ):
+                clear_and_unlink(file, missing_ok=False)
+
+            self.assertFalse(file.exists())
+
+    def test_missing_file_raises_when_not_ok(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(FileNotFoundError):
+                clear_and_unlink(Path(directory) / "gone.mp4", missing_ok=False)
 
 
 class TestInferenceSpeed(unittest.TestCase):
