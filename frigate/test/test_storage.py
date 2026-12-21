@@ -1,4 +1,5 @@
 import datetime
+import errno
 import gc
 import logging
 import os
@@ -572,6 +573,34 @@ class TestHttp(unittest.TestCase):
         self.assertFalse(Event.get(Event.id == "old.event").has_clip)
         self.assertTrue(Event.get(Event.id == "new.event").has_clip)
         self.assertFalse(storage.retention_unmet)
+
+    def test_storage_cleanup_survives_refused_deletes(self):
+        """A share that refuses deletes must not end the maintainer thread."""
+        config = FrigateConfig(**self.minimal_config)
+        storage = StorageMaintainer(config, MagicMock())
+        base = datetime.datetime.now().timestamp() - 7200
+
+        for i in range(4):
+            path = os.path.join(self.test_dir, f"{i}.tmp")
+            _insert_mock_recording(f"segment-{i}", path, base + i, base + i + 1)
+
+        with (
+            patch.object(storage, "expected_hourly_bandwidth", return_value=100.0),
+            patch(
+                "frigate.storage.clear_and_unlink",
+                side_effect=OSError(errno.EDQUOT, "Disk quota exceeded"),
+            ) as unlink,
+            patch("frigate.storage.MAX_FAILED_DELETES", 3),
+        ):
+            storage.reduce_storage_consumption()
+
+        self.assertEqual(unlink.call_count, 3)
+        self.assertTrue(storage.retention_unmet)
+
+        # the queued writes must be flushed before checking nothing was expired
+        self.db.stop()
+        self.db.start()
+        self.assertEqual(Recordings.select().count(), 4)
 
     def test_unmet_retention_sets_the_live_flag(self):
         config = FrigateConfig(**self.minimal_config)
