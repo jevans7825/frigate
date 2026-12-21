@@ -5258,6 +5258,66 @@ paths:
       security:
         - frigateUserAuth: []
       x-required-role: any
+  /plate-zoom/plates:
+    get:
+      tags:
+        - Plate Zoom
+      summary: Plates seen
+      description: |-
+        **Access:** Any authenticated user.
+
+        Every tracked object with a read plate, newest first, with a summary per plate (times seen, first and last seen, cameras, known name). Covers reads from license plate recognition and from plate zoom.
+      operationId: plates_plate_zoom_plates_get
+      parameters:
+        - name: query
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Query
+        - name: camera
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 365
+            minimum: 1
+            default: 30
+            title: Days
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 500
+            minimum: 1
+            default: 200
+            title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
   /plate-zoom/closeup/{closeup_id}:
     get:
       tags:
