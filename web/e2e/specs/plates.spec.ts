@@ -67,7 +67,7 @@ const PLATES = [
   },
 ];
 
-test.describe("Plates page @medium", () => {
+test.describe("Plates page @medium @mobile", () => {
   test("lists plates and sightings, and searches by plate", async ({
     frigateApp,
   }) => {
