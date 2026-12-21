@@ -188,7 +188,7 @@ class TrackedObjectProcessor(threading.Thread):
 
             # write the snapshot to disk
             if obj.has_snapshot:
-                obj.write_snapshot_to_disk()
+                obj.has_snapshot = obj.write_snapshot_to_disk()
 
             if not obj.false_positive:
                 message = {
