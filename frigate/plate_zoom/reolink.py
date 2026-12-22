@@ -23,12 +23,14 @@ from frigate.plate_zoom.aim import (
     MAX_MOVE_S,
     AxisRate,
     Calibration,
+    corrected_gains,
     fit_rate,
     limit_moves,
     load_calibration,
     measure_shift,
     plan_moves,
     save_calibration,
+    scaled,
     track_point,
 )
 from frigate.plate_zoom.controller import (
@@ -277,6 +279,9 @@ class ReolinkDriver:
         if frame is None:
             return None
 
+        # how much faster or slower than learned each axis moves here
+        gains = (1.0, 1.0)
+
         for step in range(AIM_STEPS):
             off_x = point[0] - 0.5 if can_pan else 0.0
             off_y = point[1] - 0.5 if can_tilt else 0.0
@@ -284,8 +289,9 @@ class ReolinkDriver:
             if abs(off_x) <= AIM_CLOSE and abs(off_y) <= AIM_CLOSE:
                 break
 
+            here = scaled(calibration, gains)
             moves = limit_moves(
-                calibration, plan_moves(calibration, (-off_x, -off_y)), AIM_STEP_SHIFT
+                here, plan_moves(here, (-off_x, -off_y)), AIM_STEP_SHIFT
             )
 
             if not moves:
@@ -307,18 +313,27 @@ class ReolinkDriver:
                 return None
 
             before = math.hypot(off_x, off_y)
+            gains = corrected_gains(
+                calibration,
+                gains,
+                moves,
+                (moved[0] - point[0], moved[1] - point[1]),
+            )
             point, frame = moved, after
             now = math.hypot(
                 point[0] - 0.5 if can_pan else 0.0,
                 point[1] - 0.5 if can_tilt else 0.0,
             )
             logger.debug(
-                "Plate zoom aim on %s, step %s: %s, car now at (%.3f, %.3f)",
+                "Plate zoom aim on %s, step %s: %s, car now at (%.3f, %.3f), "
+                "speed x%.2f pan x%.2f tilt",
                 camera,
                 step,
                 moves,
                 point[0],
                 point[1],
+                gains[0],
+                gains[1],
             )
 
             if now > before + AIM_WORSE:

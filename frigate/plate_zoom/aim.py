@@ -283,6 +283,93 @@ def plan_moves(
     return moves
 
 
+# how far a correction learned during one aim may stray from the calibration
+MIN_GAIN = 0.2
+MAX_GAIN = 8.0
+
+
+def scaled(calibration: Calibration, gains: tuple[float, float]) -> Calibration:
+    """The calibration with its pan and tilt rates multiplied by gains."""
+
+    def scale(axis: AxisRate | None, gain: float) -> AxisRate | None:
+        if axis is None:
+            return None
+
+        return AxisRate(rate=(axis.rate[0] * gain, axis.rate[1] * gain), lag=axis.lag)
+
+    return Calibration(
+        pan=scale(calibration.pan, gains[0]),
+        tilt=scale(calibration.tilt, gains[1]),
+        speed=calibration.speed,
+    )
+
+
+def _move_shifts(
+    calibration: Calibration, moves: list[tuple[str, float]]
+) -> tuple[np.ndarray, np.ndarray]:
+    """The picture shift each axis is expected to give for these moves."""
+    shifts = [np.zeros(2), np.zeros(2)]
+
+    for op, seconds in moves:
+        index = 0 if op in ("Left", "Right") else 1
+        axis = calibration.pan if index == 0 else calibration.tilt
+
+        if axis is None:
+            continue
+
+        sign = 1.0 if op in ("Left", "Up") else -1.0
+        run = max(seconds - axis.lag, 0.0)
+        shifts[index] = shifts[index] + sign * run * np.array(axis.rate)
+
+    return shifts[0], shifts[1]
+
+
+def corrected_gains(
+    calibration: Calibration,
+    gains: tuple[float, float],
+    moves: list[tuple[str, float]],
+    observed: tuple[float, float],
+) -> tuple[float, float]:
+    """Pan and tilt gains that explain the shift a step really gave.
+
+    The calibration is learned at home, where a camera looking steeply down
+    turns the picture more than it slides it when panning. Tilted up toward
+    a car on the street the same pan slides the picture several times as
+    far, so each step of an aim relearns how far a second moves it.
+    """
+    current = scaled(calibration, gains)
+    pan_shift, tilt_shift = _move_shifts(current, moves)
+    seen = np.array(observed, dtype=np.float64)
+    pan_on = float(np.hypot(*pan_shift)) > 1e-6
+    tilt_on = float(np.hypot(*tilt_shift)) > 1e-6
+    factors = [1.0, 1.0]
+
+    if pan_on and tilt_on:
+        matrix = np.column_stack([pan_shift, tilt_shift])
+
+        if abs(np.linalg.det(matrix)) < 1e-9:
+            return gains
+
+        factors = [float(v) for v in np.linalg.solve(matrix, seen)]
+    elif pan_on or tilt_on:
+        shift = pan_shift if pan_on else tilt_shift
+        factor = float(shift @ seen) / float(shift @ shift)
+        factors[0 if pan_on else 1] = factor
+    else:
+        return gains
+
+    new = []
+
+    for gain, factor in zip(gains, factors):
+        # a move that seemed to go backwards is a bad match, not a learned rate
+        if factor <= 0:
+            new.append(gain)
+        else:
+            new.append(min(max(gain * factor, MIN_GAIN), MAX_GAIN))
+
+    return new[0], new[1]
+
+
 def _axis(data: dict | None) -> AxisRate | None:
     if data is None:
         return None
