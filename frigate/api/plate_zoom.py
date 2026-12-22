@@ -318,7 +318,15 @@ def _wait_for_closeup(
                 return None, detail or "failed"
 
             row = PlateZoom.get_or_none(PlateZoom.id == detail)
-            return row, None if row is not None else "failed"
+
+            if row is None:
+                return None, "failed"
+
+            if row.status == "failed" or not row.snapshot:
+                # the camera moved but lost the car, so there is no picture
+                return None, "aim_lost"
+
+            return row, None
 
         time.sleep(ZOOM_POLL_S)
 

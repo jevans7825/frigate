@@ -168,6 +168,10 @@ export default function PlateTapOverlay({
             className="max-h-32 w-auto self-start rounded"
             src={`${baseUrl}api/plate-zoom/closeup/${tap.result.closeup_id}?car=true`}
             alt={t("plateTap.alt")}
+            onError={(e) => {
+              // a close-up with no picture shows nothing, not a broken image
+              e.currentTarget.style.display = "none";
+            }}
           />
         )}
         {tap.state === "done" && tap.result.zoomed && (
