@@ -179,7 +179,9 @@ export default function PlateTapOverlay({
           !tap.result.zoomed &&
           tap.result.zoom_skipped && (
             <div className="text-xs text-muted-foreground">
-              {t("plateTap.zoomSkipped")}
+              {tap.result.zoom_skipped === "aim_lost"
+                ? t("plateTap.zoomLost")
+                : t("plateTap.zoomSkipped")}
             </div>
           )}
         {tap.state === "done" && !tap.result.object_id && (

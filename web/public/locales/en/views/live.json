@@ -255,6 +255,7 @@
     "alt": "The area that was read",
     "zoomed": "Read from the camera's zoomed-in close-up.",
     "zoomSkipped": "The camera couldn't zoom in on this car, so the live picture was read.",
+    "zoomLost": "The camera lost the car while zooming in, so the live picture was read.",
     "noCar": "No car there, so the area around your tap was read.",
     "lprOff": "Reading plates needs license plate recognition turned on in Frigate.",
     "busy": "The plate reader is busy. Try again in a moment.",
