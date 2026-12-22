@@ -867,6 +867,32 @@ class SimulatedReolink(FakeReolinkClient):
 
 
 class TestAim(unittest.TestCase):
+    def test_gains_follow_what_a_step_really_did(self):
+        from frigate.plate_zoom.aim import AxisRate, Calibration, corrected_gains
+
+        calibration = Calibration(
+            pan=AxisRate(rate=(0.5, 0.1), lag=0.1),
+            tilt=AxisRate(rate=(0.0, 1.0), lag=0.1),
+            speed=8,
+        )
+        # Left 0.3 s and Up 0.2 s: expected (0.1, 0.02) + (0, 0.1)
+        moves = [("Left", 0.3), ("Up", 0.2)]
+        # the pan really slid the picture four times as far
+        gains = corrected_gains(calibration, (1.0, 1.0), moves, (0.4, 0.18))
+
+        self.assertAlmostEqual(gains[0], 4.0, places=2)
+        self.assertAlmostEqual(gains[1], 1.0, places=2)
+
+    def test_a_backwards_reading_keeps_the_gain(self):
+        from frigate.plate_zoom.aim import AxisRate, Calibration, corrected_gains
+
+        calibration = Calibration(
+            pan=AxisRate(rate=(0.5, 0.0), lag=0.0), tilt=None, speed=8
+        )
+        gains = corrected_gains(calibration, (2.0, 1.0), [("Left", 0.2)], (-0.1, 0))
+
+        self.assertEqual(gains, (2.0, 1.0))
+
     def test_measures_a_shift(self):
         from frigate.plate_zoom.aim import measure_shift
 
@@ -1024,6 +1050,35 @@ class TestReolinkAim(unittest.TestCase):
         self.assertAlmostEqual(
             where[0], 0.5 + (target[0] - center[0]) / camera.VIEW_W, places=2
         )
+
+    def test_checked_aim_learns_a_pan_much_faster_than_at_home(self):
+        # the Driveway camera looks steeply down at home, where panning mostly
+        # turns the picture; tilted up at the street the same pan slides it
+        # several times as far
+        camera = SimulatedReolink()
+        driver = self.make(camera)
+        self.assertTrue(
+            driver.calibrate("Driveway", "driveway", camera.frame, mp.Event())
+        )
+        camera.SPEEDS = {
+            op: (x * 4, y) if op in ("Left", "Right") else (x, y)
+            for op, (x, y) in camera.SPEEDS.items()
+        }
+        driver.goto_preset("Driveway", "driveway")
+        share = (0.25, 0.2)
+        target = (
+            camera.view[0] + share[0] * camera.VIEW_W,
+            camera.view[1] + share[1] * camera.VIEW_H,
+        )
+        where = driver.aim_at("Driveway", share, camera.frame, mp.Event())
+
+        self.assertIsNotNone(where)
+        center = (
+            camera.view[0] + camera.VIEW_W / 2,
+            camera.view[1] + camera.VIEW_H / 2,
+        )
+        self.assertLess(abs(center[0] - target[0]) / camera.VIEW_W, 0.08)
+        self.assertLess(abs(center[1] - target[1]) / camera.VIEW_H, 0.08)
 
     def test_checked_aim_gives_up_when_the_picture_is_lost(self):
         camera = SimulatedReolink()
