@@ -225,6 +225,22 @@ class TestWaitForCloseup(unittest.TestCase):
         controller = SimpleNamespace(outcome=lambda camera: ("skipped", "busy"))
         self.assertEqual(_wait_for_closeup(controller, "Driveway"), (None, "busy"))
 
+    def test_lost_car_is_no_closeup(self):
+        from frigate.api.plate_zoom import _wait_for_closeup
+
+        controller = unittest.mock.Mock()
+        controller.outcome.return_value = ("done", "row1")
+        row = unittest.mock.Mock(status="failed", snapshot="")
+
+        with unittest.mock.patch("frigate.api.plate_zoom.PlateZoom") as model:
+            model.get_or_none.return_value = row
+            self.assertEqual(
+                _wait_for_closeup(controller, "Driveway"), (None, "aim_lost")
+            )
+
+            row.status, row.snapshot = "no_plate", "/media/x.jpg"
+            self.assertEqual(_wait_for_closeup(controller, "Driveway"), (row, None))
+
     def test_gives_up_after_the_limit(self):
         from frigate.api.plate_zoom import _wait_for_closeup
 
