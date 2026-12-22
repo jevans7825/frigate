@@ -426,6 +426,14 @@ class TestController(unittest.TestCase):
         self.assertEqual(self.controller.states["front"].state, "idle")
         self.assertFalse(os.path.exists(self.controller._marker("front")))
 
+    def test_skip_reasons_are_not_logged_every_look(self):
+        with self.assertLogs("frigate.plate_zoom.controller", "DEBUG") as logs:
+            for _ in range(3):
+                self.controller._skip("front", "too_far")
+                self.controller._skip("front", "same_spot")
+
+        self.assertEqual(len(logs.output), 2)
+
     def test_waits_until_the_car_has_stopped(self):
         self.frames.objects = [_car(zones=["street"])]
         self.step(0)

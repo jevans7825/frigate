@@ -256,6 +256,10 @@ class _ReadClient:
         self.requestor = EmbeddingsRequestor()
 
 
+# the same skip reason is logged at most this often
+SKIP_LOG_S = 300
+
+
 @dataclass
 class CameraState:
     state: str = "idle"
@@ -265,6 +269,9 @@ class CameraState:
     # a camera that didn't make it home is sent again before anything else
     needs_return: bool = False
     zooms: list[float] = field(default_factory=list)
+    # when each skip reason was last logged, so two parked cars skipped for
+    # different reasons don't log every second
+    skips_logged: dict[str, float] = field(default_factory=dict)
 
 
 def closeup_images(
@@ -393,8 +400,11 @@ class PlateZoomController(threading.Thread):
     def _skip(self, camera: str, reason: str) -> str:
         state = self.states[camera]
 
-        if state.last_skip != reason:
+        now = time.monotonic()
+
+        if now - state.skips_logged.get(reason, -SKIP_LOG_S) >= SKIP_LOG_S:
             logger.debug("Plate zoom on %s skipped: %s", camera, reason)
+            state.skips_logged[reason] = now
 
         state.last_skip = reason
         return reason
@@ -735,6 +745,7 @@ class PlateZoomController(threading.Thread):
         with self._lock:
             state.state = "zooming"
             state.last_skip = None
+            state.skips_logged.clear()
             state.last_zoom = now
             state.zooms = [t for t in state.zooms if now - t < 3600] + [now]
 
